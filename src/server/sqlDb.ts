@@ -139,12 +139,10 @@ export function createSqlDb(query: Query): SetpointDb {
       return inserted;
     },
     async insertChange(change) {
-      await query('select public.insert_setpoint_change($1::timestamptz, $2::int, $3::text, $4::text)', [
-        change.at,
-        change.setpoint,
-        change.source,
-        change.label,
-      ]);
+      await query(
+        'select public.insert_setpoint_change($1::timestamptz, $2::int, $3::text, $4::text, $5::text, $6::text)',
+        [change.at, change.setpoint, change.source, change.label, change.fromMode ?? null, change.toMode ?? null],
+      );
     },
     async listReads(sinceIso, untilIso = null, bucketSeconds = 0) {
       const rows = await query<{ list_meter_reads: unknown }>(

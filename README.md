@@ -17,7 +17,7 @@ I wanted to turn my regular thermostat into a smart one. I wanted to be able to 
 - Hold a temperature you set by hand until you resume the schedule. An event with no mode waits while the thermostat is Off or the mode is unknown. An event that names a mode still runs, switches first, and then sets that mode's temperature. Off never gets a temperature press.
 - Recalibrate the mode and the stored Heat and Cool setpoints when the thermostat display and the app disagree. One save can correct any of them, and unchanged values are left alone. Saving records what the display shows and does not press any buttons. Setpoint will not press the Mode bot until the mode is named.
 - Show bot battery levels in Settings. A reading at or below 20% warns on Home and in Settings.
-- Chart room temperature, humidity, and CO2 over a day, week, month, or year, with your setpoint changes marked.
+- Chart room temperature, humidity, and CO2 over a day, week, month, or year, with your setpoint and mode changes marked.
 - Let an AI assistant or Siri control it through an MCP server with 13 tools, including `set_mode` and `recalibrate_mode`.
 
 ## How it works

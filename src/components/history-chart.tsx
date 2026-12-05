@@ -1,8 +1,8 @@
 import {
   bucketLabel,
+  changeCaption,
   chartGeometry,
   dataSignature,
-  describeChangeSource,
   focusWithin,
   formatAxis,
   formatMetric,
@@ -152,7 +152,7 @@ export function HistoryChart({
           <View
             testID="history-chart"
             style={styles.plot}
-            accessibilityLabel={`Chart from ${formatAxis(metric, geometry.min)} to ${formatAxis(metric, geometry.max)}, ${changes.length} setpoint changes. Drag to read values.`}
+            accessibilityLabel={`Chart from ${formatAxis(metric, geometry.min)} to ${formatAxis(metric, geometry.max)}, ${changes.length} setpoint and mode changes. Drag to read values.`}
           >
             <ChartBase geometry={geometry} ticks={ticks} width={width} metric={metric} />
             {crossX !== null && crossY !== null && crossX !== undefined && crossY !== undefined ? (
@@ -199,9 +199,7 @@ export function HistoryChart({
           <View style={styles.detailBar} />
           <View style={styles.detailText}>
             <Text style={styles.detailTitle}>{marker.label}</Text>
-            <Text style={styles.detailBody}>
-              Set to {marker.setpoint}° · {formatReadoutTime(marker.at, { withYear })} · {describeChangeSource(marker, events)}
-            </Text>
+            <Text style={styles.detailBody}>{changeCaption(marker, events, withYear, 'chart')}</Text>
           </View>
         </View>
       ) : (
@@ -211,7 +209,7 @@ export function HistoryChart({
             : focus.kind === 'pinned'
               ? `Tap the same spot again to go back to ${restingLabel}.`
               : dense
-                ? 'Drag across the chart to read a value. Coral ticks along the bottom are setpoint changes.'
+                ? 'Drag across the chart to read a value. Coral ticks along the bottom are setpoint and mode changes.'
                 : 'Drag across the chart to read a value. Tap a coral line to see that change.'}
         </Text>
       )}

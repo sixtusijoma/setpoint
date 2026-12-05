@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 
+import { modeLabel, type KnownMode, type SystemMode } from './systemMode';
 import { TIME_ZONE } from './time';
 
 export type HistorySample = {
@@ -11,10 +12,29 @@ export type HistorySample = {
 
 export type SetpointChange = {
   at: string;
-  setpoint: number;
+  setpoint: number | null;
   source: string;
   label: string;
+  fromMode?: string | null;
+  toMode?: string | null;
 };
+
+export function modeChange(input: {
+  at: string;
+  fromMode: SystemMode;
+  toMode: KnownMode;
+  source: string;
+}): SetpointChange {
+  const from = input.fromMode === 'unknown' ? 'Unknown' : modeLabel(input.fromMode);
+  return {
+    at: input.at,
+    setpoint: null,
+    source: input.source,
+    label: `${from} to ${modeLabel(input.toMode)}`,
+    fromMode: input.fromMode,
+    toMode: input.toMode,
+  };
+}
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

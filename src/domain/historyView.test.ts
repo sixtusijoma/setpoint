@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { changeLogItems, idleChangeLog, pendingPage, reduceChangeLog, type ChangeLog } from '@/domain/changeLog';
 import {
   bucketLabel,
+  changeCaption,
   chartGeometry,
   dataSignature,
   describeChangeSource,
@@ -476,6 +477,53 @@ describe('chart geometry', () => {
     expect(describeChangeSource(at('2026-11-11T15:00:00.000Z', 'recalibrated', 'Recalibrated Cool · 74°'), events)).toBe('Recalibrated');
     expect(describeChangeSource(at('2026-11-11T15:00:00.000Z', 'wake-now', 'Wake now · 70°'), events)).toBe('Wake now');
     expect(describeChangeSource(at('2026-11-11T15:00:00.000Z', 'run-now', 'Nap now · 66°'), events)).toBe('Nap now');
+    const off = {
+      at: '2026-11-11T13:10:00.000Z',
+      setpoint: null,
+      source: 'schedule',
+      label: 'Heat to Off',
+      fromMode: 'heat',
+      toMode: 'off',
+    };
+    const away = [{ id: 'away', label: 'Away', hour: 8, minute: 0, targetF: 80, days: [3], enabled: true, mode: 'off' as const }];
+    expect(describeChangeSource(off, away)).toBe('Schedule · Away');
+    expect(describeChangeSource({ ...off, source: 'mcp' }, away)).toBe('MCP');
+    expect(describeChangeSource({ ...off, source: 'set-mode' }, away)).toBe('Mode');
+    expect(describeChangeSource({ ...off, source: 'recalibrated' }, away)).toBe('Recalibrated');
+    expect(changeCaption(off, away, false, 'list')).toBe('Wed, Nov 11 · 8:10 AM ET · Schedule · Away');
+    expect(changeCaption(off, away, false, 'chart')).toBe('Wed, Nov 11 · 8:10 AM ET · Schedule · Away');
+    expect(changeCaption(off, away, false, 'list')).not.toContain('°');
+    const manual = at('2026-11-11T15:00:00.000Z', 'manual', 'Manual · 70°', 70);
+    expect(changeCaption(manual, events, false, 'list')).toBe('70° · Wed, Nov 11 · 10:00 AM ET · Manual');
+    expect(changeCaption(manual, events, false, 'chart')).toBe('Set to 70° · Wed, Nov 11 · 10:00 AM ET · Manual');
+  });
+
+  it('draws an Off mode change, with no temperature, as a line and lists it first', () => {
+    const samples = hourly(5, '2026-11-11T13:00:00.000Z');
+    const off = {
+      at: '2026-11-11T18:00:00.000Z',
+      setpoint: null,
+      source: 'set-mode',
+      label: 'Heat to Off',
+      fromMode: 'heat',
+      toMode: 'off',
+    };
+    const geometry = chartGeometry(samples, [off], 'temperatureF', frame);
+    expect(geometry.markers).toHaveLength(1);
+    expect(geometry.markers[0]?.x).toBe(geometry.plotRight);
+    expect(markerRug(geometry)).toBeNull();
+    const temp = { at: '2026-11-11T14:00:00.000Z', setpoint: 66, source: 'schedule', label: 'Sleep · 66°' };
+    const page = pageLocalChanges([temp, off], null, 10);
+    expect(page.changes.map((change) => change.label)).toEqual(['Heat to Off', 'Sleep · 66°']);
+    expect(page.changes[0]?.setpoint).toBeNull();
+    const dayWindow = historyWindow('day', '2026-11-11');
+    const shown = localWindowData(samples, [temp, off], dayWindow);
+    expect(shown.changes.map((change) => change.label)).toEqual(['Sleep · 66°', 'Heat to Off']);
+    const plotted = chartGeometry(shown.samples, shown.changes, 'temperatureF', frame, {
+      startMs: dayWindow.startMs,
+      endMs: dayWindow.endMs,
+    });
+    expect(plotted.markers).toHaveLength(2);
   });
 });
 

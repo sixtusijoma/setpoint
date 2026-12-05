@@ -120,7 +120,7 @@ import {
   type Persisted,
   type Preset,
 } from '@/state/model';
-import { appliedWrite, recordRecalibration, type RecalibrateWrite } from '@/state/recalibrateRecord';
+import { appliedWrite, recordModePress, recordRecalibration, type RecalibrateWrite } from '@/state/recalibrateRecord';
 import {
   acceptVersion,
   applySnapshot,
@@ -1760,10 +1760,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (isKnownMode(result.systemMode) && result.systemMode !== stateRef.current.systemMode) {
             const reached = result.systemMode;
             const at = new Date().toISOString();
-            commit((prev) => {
-              const climate = reduceClimate(climateOf(prev), { type: 'recalibrate-mode', mode: reached });
-              return appendLog(applyClimate(prev, climate.state), 'press', `Mode bot press. The thermostat is ${modeLabel(reached)}.`, at);
-            });
+            commit((prev) => recordModePress(prev, reached, at));
           }
           if (result.status === 'done') {
             successFeedback();
@@ -1819,15 +1816,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           onCommitted: (mode) => {
             const at = new Date().toISOString();
-            commit((prev) => {
-              const climate = reduceClimate(climateOf(prev), { type: 'recalibrate-mode', mode });
-              return appendLog(
-                applyClimate(prev, climate.state),
-                'press',
-                `Mode bot press. The thermostat is ${modeLabel(mode)}.`,
-                at,
-              );
-            });
+            commit((prev) => recordModePress(prev, mode, at));
             pressFeedback();
           },
         });

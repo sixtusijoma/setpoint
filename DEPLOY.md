@@ -15,7 +15,7 @@ supabase link --project-ref rdyjczebydnmfvbgylya
 supabase db push
 ```
 
-That applies `supabase/migrations/20261111120000_setpoint.sql`, `supabase/migrations/20261112120000_meter_import.sql`, `supabase/migrations/20261112180000_setpoint_change_pages.sql`, `supabase/migrations/20261113090000_history_windows.sql`, `supabase/migrations/20261118120000_system_mode.sql`, and `supabase/migrations/20261125120000_schedule_event_mode.sql`. The first creates the shared state row, the press lease, meter reads, setpoint changes, and the private credential table. The second adds an `origin` column (`live` or `import`) on meter reads, the `import_meter_reads` function, and `since` / `until` arguments on the history functions. The third adds an index on setpoint changes by time and the `list_setpoint_changes_page` function that the History list pages through. The fourth makes `list_meter_reads` start daily (86400 second) buckets at midnight Eastern Time instead of midnight UTC, and adds `meter_read_bounds`, which returns the first and last stored reading times. The fifth adds the thermostat mode, separate Heat and Cool setpoints, the mode-bot device slot, the press-step setting, and the bot battery cache. It copies the old single setpoint onto both modes and leaves the mode unknown. The sixth checks each object in `shared_state.events`: `mode` may be omitted or null, or one of `heat`, `cool`, and `off`. Schedule events stay in that JSON array. There is no separate events table. Row level security is on and there are no anon policies. The functions run as the owner and are granted to `service_role` only.
+That applies `supabase/migrations/20261111120000_setpoint.sql`, `supabase/migrations/20261112120000_meter_import.sql`, `supabase/migrations/20261112180000_setpoint_change_pages.sql`, `supabase/migrations/20261113090000_history_windows.sql`, `supabase/migrations/20261118120000_system_mode.sql`, `supabase/migrations/20261125120000_schedule_event_mode.sql`, and `supabase/migrations/20261205120000_mode_change_history.sql`. The first creates the shared state row, the press lease, meter reads, setpoint changes, and the private credential table. The second adds an `origin` column (`live` or `import`) on meter reads, the `import_meter_reads` function, and `since` / `until` arguments on the history functions. The third adds an index on setpoint changes by time and the `list_setpoint_changes_page` function that the History list pages through. The fourth makes `list_meter_reads` start daily (86400 second) buckets at midnight Eastern Time instead of midnight UTC, and adds `meter_read_bounds`, which returns the first and last stored reading times. The fifth adds the thermostat mode, separate Heat and Cool setpoints, the mode-bot device slot, the press-step setting, and the bot battery cache. It copies the old single setpoint onto both modes and leaves the mode unknown. The sixth checks each object in `shared_state.events`: `mode` may be omitted or null, or one of `heat`, `cool`, and `off`. Schedule events stay in that JSON array. There is no separate events table. The seventh makes `setpoint_changes.setpoint` nullable and adds `from_mode` and `to_mode`. A temperature row still has a setpoint and empty mode columns. A mode row stores the mode it left and the mode it entered, and has no temperature, so Off can be logged. `insert_setpoint_change` takes the two modes. `list_setpoint_changes` and `list_setpoint_changes_page` return them as `fromMode` and `toMode`. Row level security is on and there are no anon policies. The functions run as the owner and are granted to `service_role` only.
 
 ## 2. Set function secrets
 
@@ -68,6 +68,19 @@ supabase functions deploy recalibrate-mode
 ```
 
 ### Upgrading a project that already runs
+
+Mode changes in History need `supabase db push` for `20261205120000_mode_change_history.sql`, then:
+
+```bash
+supabase functions deploy set-mode
+supabase functions deploy mcp
+supabase functions deploy tick
+supabase functions deploy recalibrate
+supabase functions deploy recalibrate-mode
+supabase functions deploy history
+```
+
+Run the migration first. `set-mode` logs each press from the mode button, including a switch to Off. `mcp` logs `set_mode`, and `recalibrate` / `recalibrate_mode` when the mode actually changes. `tick` logs a schedule event that switches mode. `history` returns those rows to the chart and the change list. Off rows have no temperature. Temperature rows are unchanged. The other functions bundle the same server code, but their behavior did not change, so they do not need a redeploy. Do not publish an EAS update for the server change alone. An older app still lists temperature rows and shows a mode row's label. The line under that label starts with a bare ° until the app that knows mode rows is installed.
 
 Optional thermostat mode on a schedule event needs `supabase db push` for `20261125120000_schedule_event_mode.sql`, then `supabase functions deploy tick` and `supabase functions deploy mcp`. The migration adds a check on `shared_state.events`. `tick` switches the thermostat when a due event includes `mode`, then sets that mode's temperature. `mcp` accepts and returns `mode` on `edit_schedule` and `show_schedule`. `state` already stores the events JSON as given, so it does not need a redeploy for the field to round-trip. Do not publish an EAS update for this server change. An older app still saves events without `mode`, and those events leave the thermostat mode alone.
 
@@ -136,4 +149,4 @@ A client starts with `initialize`, then `notifications/initialized`, then `tools
 
 ## Local tests
 
-Docker was not available in the environment that added this server, so the suite does not boot the Supabase CLI stack. `npm test` loads the migrations into PGlite and runs the press lease, the scheduler, skips, run-now, meter prune, CSV import, history ranges and windows (including daylight saving days and daily Eastern Time buckets), setpoint change pages, and the MCP tools against those rows. The edge entrypoints are thin wrappers around the same handlers.
+Docker was not available in the environment that added this server, so the suite does not boot the Supabase CLI stack. `npm test` loads the migrations into PGlite and runs the press lease, the scheduler, skips, run-now, meter prune, CSV import, history ranges and windows (including daylight saving days and daily Eastern Time buckets), setpoint change pages, mode-change rows, and the MCP tools against those rows. The edge entrypoints are thin wrappers around the same handlers.

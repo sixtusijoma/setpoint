@@ -8,7 +8,7 @@ export function modePressGapMs(delayMs: number): number {
   return Math.max(delayMs, MODE_PRESS_SPACING_MS);
 }
 
-export type ModeSource = { kind: 'set-mode' } | { kind: 'mcp' };
+export type ModeSource = { kind: 'set-mode' } | { kind: 'mcp' } | { kind: 'schedule' };
 
 export type ModeStatus = 'done' | 'cancelled' | 'failed' | 'ambiguous' | 'already' | 'refused' | 'busy';
 

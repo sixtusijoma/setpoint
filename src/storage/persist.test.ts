@@ -42,6 +42,25 @@ describe('persisted schedule mode', () => {
     expect(AsyncStorage).toBeTruthy();
   });
 
+  it('keeps a mode change with no temperature and drops a row that has neither', async () => {
+    const now = '2026-12-05T18:00:00.000Z';
+    const state = createDefaultState(now);
+    state.systemMode = 'off';
+    state.virtualSetpoint = null;
+    state.changes = [
+      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°' },
+      { at: now, setpoint: null, source: 'set-mode', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
+      { at: now, setpoint: null, source: 'set-mode', label: 'Missing modes' },
+    ];
+    await savePersisted(state);
+    const loaded = await loadPersisted(now);
+    expect(loaded?.changes).toEqual([
+      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°' },
+      { at: now, setpoint: null, source: 'set-mode', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
+    ]);
+    expect(loaded?.systemMode).toBe('off');
+  });
+
   it('returns null for an empty store, bad JSON, and an old version', async () => {
     expect(await loadPersisted('2026-11-25T12:00:00.000Z')).toBeNull();
     memory.set('setpoint.state.v1', '{');
