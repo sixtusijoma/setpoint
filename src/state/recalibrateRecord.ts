@@ -1,3 +1,4 @@
+import { modeChange } from '@/domain/history';
 import { recalibrateChangeLabel } from '@/domain/recalibrateDraft';
 import { climateOf, reduceClimate } from '@/domain/modeSetpoint';
 import { isKnownMode, modeLabel, type KnownMode, type SystemMode } from '@/domain/systemMode';
@@ -41,6 +42,9 @@ export function recordRecalibration(prev: Persisted, write: RecalibrateWrite, at
   }
   const next = applyClimate(prev, climate.state);
   const changes = [...next.changes];
+  if (write.mode !== null && write.mode !== prev.systemMode) {
+    changes.push(modeChange({ at, fromMode: prev.systemMode, toMode: write.mode, source: 'recalibrated' }));
+  }
   if (write.heat !== null) {
     changes.push({ at, setpoint: write.heat, source: 'recalibrated', label: recalibrateChangeLabel('heat', write.heat) });
   }
@@ -48,6 +52,22 @@ export function recordRecalibration(prev: Persisted, write: RecalibrateWrite, at
     changes.push({ at, setpoint: write.cool, source: 'recalibrated', label: recalibrateChangeLabel('cool', write.cool) });
   }
   return appendLog({ ...next, changes: changes.slice(-400) }, 'calibration', recalibrateNote(write), at);
+}
+
+export function recordModePress(prev: Persisted, mode: KnownMode, at: string): Persisted {
+  if (prev.systemMode === 'unknown' || prev.systemMode === mode) {
+    return prev;
+  }
+  const next = applyClimate(prev, reduceClimate(climateOf(prev), { type: 'recalibrate-mode', mode }).state);
+  return appendLog(
+    {
+      ...next,
+      changes: [...next.changes, modeChange({ at, fromMode: prev.systemMode, toMode: mode, source: 'set-mode' })].slice(-400),
+    },
+    'press',
+    `Mode bot press. The thermostat is ${modeLabel(mode)}.`,
+    at,
+  );
 }
 
 /** Fields the server actually changed. A missing field is left alone, so an older response cannot clear a setpoint. */

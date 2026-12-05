@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDefaultState } from './model';
-import { appliedWrite, recordRecalibration, type RecalibrateWrite } from './recalibrateRecord';
+import { appliedWrite, recordModePress, recordRecalibration, type RecalibrateWrite } from './recalibrateRecord';
 
 function tracked(patch: Partial<ReturnType<typeof createDefaultState>> = {}) {
   return {
@@ -24,7 +24,8 @@ describe('recalibrate record', () => {
     expect(next.heatSetpoint).toBe(68);
     expect(next.coolSetpoint).toBe(74);
     expect(next.virtualSetpoint).toBe(74);
-    expect(next.changes.slice(-2)).toEqual([
+    expect(next.changes.slice(-3)).toEqual([
+      { at, setpoint: null, source: 'recalibrated', label: 'Heat to Cool', fromMode: 'heat', toMode: 'cool' },
       { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°' },
       { at, setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°' },
     ]);
@@ -51,7 +52,11 @@ describe('recalibrate record', () => {
     expect(next.heatSetpoint).toBe(68);
     expect(next.coolSetpoint).toBe(76);
     expect(next.virtualSetpoint).toBeNull();
-    expect(next.changes.map((change) => change.label)).toEqual(['Recalibrated Heat · 68°']);
+    expect(next.changes).toEqual([
+      { at, setpoint: null, source: 'recalibrated', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
+      { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°' },
+    ]);
+    expect(next.changes[0]?.setpoint).toBeNull();
     expect(next.log[0]?.message).toBe('The thermostat is Off. Recalibrated the Heat setpoint to 68°. No buttons were pressed.');
   });
 
@@ -59,6 +64,20 @@ describe('recalibrate record', () => {
     const prev = tracked();
     const write: RecalibrateWrite = { mode: null, heat: null, cool: null };
     expect(recordRecalibration(prev, write, at)).toBe(prev);
+  });
+
+  it('logs a mode button press, including Off with no temperature', () => {
+    const prev = tracked();
+    const off = recordModePress(prev, 'off', at);
+    expect(off.systemMode).toBe('off');
+    expect(off.virtualSetpoint).toBeNull();
+    expect(off.heatSetpoint).toBe(70);
+    expect(off.changes).toEqual([
+      { at, setpoint: null, source: 'set-mode', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
+    ]);
+    expect(off.log[0]).toMatchObject({ kind: 'press', message: 'Mode bot press. The thermostat is Off.' });
+    expect(recordModePress(off, 'off', at)).toBe(off);
+    expect(recordModePress(tracked({ systemMode: 'unknown' }), 'heat', at).systemMode).toBe('unknown');
   });
 
   it('applies only the numbers the server returned, and ignores a missing field', () => {

@@ -10,7 +10,7 @@ import {
   reduceChangeLog,
   type ChangeLog,
 } from '@/domain/changeLog';
-import { describeChangeSource, formatReadoutTime, type ChartMetric } from '@/domain/chart';
+import { changeCaption, type ChartMetric } from '@/domain/chart';
 import { changeKey, type HistorySpan, type SetpointChange } from '@/domain/history';
 import {
   canStepBack,
@@ -176,8 +176,8 @@ export default function HistoryScreen() {
       <Text style={styles.title}>History</Text>
       <Text style={styles.body}>
         {app.state.mode === 'demo'
-          ? 'Simulated room readings. Coral lines are setpoint changes.'
-          : 'Meter readings stored by the shared server. Coral lines are setpoint changes.'}
+          ? 'Simulated room readings. Coral lines mark setpoint and mode changes.'
+          : 'Meter readings stored by the shared server. Coral lines mark setpoint and mode changes.'}
       </Text>
       <View style={styles.segment}>
         <StepArrow
@@ -338,9 +338,7 @@ function ChangeRow({ change, events, thisYear }: { change: SetpointChange; event
   return (
     <View testID="history-marker" style={styles.marker}>
       <Text style={styles.markerTitle}>{change.label}</Text>
-      <Text style={styles.body}>
-        {change.setpoint}° · {formatReadoutTime(change.at, { withYear })} · {describeChangeSource(change, events)}
-      </Text>
+      <Text style={styles.body}>{changeCaption(change, events, withYear, 'list')}</Text>
     </View>
   );
 }

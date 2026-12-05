@@ -15,7 +15,7 @@ import { isKnownMode, modeStepOf, type KnownMode, type SystemMode } from '../dom
 import { holdFor, planDue, scheduleEditResetsCursor, type ScheduleEvent } from '../domain/schedule';
 import type { ModePressReport } from '../domain/scheduleApply';
 import { runDueSchedule } from '../domain/scheduleRunner';
-import type { HistorySample } from '../domain/history';
+import { modeChange, type HistorySample } from '../domain/history';
 import { SWITCHBOT_TIMEOUT_MS } from '../devices/switchbot';
 import type { SetpointDb } from './sqlDb';
 import type { CommandResult, ServerDeviceMap, SharedSnapshot } from './types';
@@ -54,6 +54,16 @@ function changeLabel(source: CommandSource, setpoint: number): { source: string;
     return { source: 'manual', label: `${source.label} · ${setpoint}°` };
   }
   return { source: 'manual', label: `Manual · ${setpoint}°` };
+}
+
+function modeChangeSource(source: ModeSource): string {
+  if (source.kind === 'mcp') {
+    return 'mcp';
+  }
+  if (source.kind === 'schedule') {
+    return 'schedule';
+  }
+  return 'set-mode';
 }
 
 async function patchRetry(db: SetpointDb, patch: Record<string, unknown>): Promise<SharedSnapshot> {
@@ -293,7 +303,7 @@ async function pressScheduledMode(
 ): Promise<ModePressReport> {
   const result = await executeModePress(db, {
     target: input.target,
-    source: { kind: 'set-mode' },
+    source: { kind: 'schedule' },
     owner: input.owner,
     now: input.now,
     timing: input.timing,
@@ -573,6 +583,9 @@ export async function recalibrateShared(db: SetpointDb, input: RecalibrateInput)
     const previous = previousSetpoint(state);
     const saved = Object.keys(patch).length === 0 ? state : await patchRetry(db, patch);
     const at = now().toISOString();
+    if (mode !== undefined && mode !== state.systemMode) {
+      await db.insertChange(modeChange({ at, fromMode: state.systemMode, toMode: mode, source: 'recalibrated' }));
+    }
     for (const entry of logs) {
       await db.insertChange({ at, setpoint: entry.setpoint, source: 'recalibrated', label: entry.label });
     }
@@ -676,7 +689,13 @@ export async function executeModePress(
         }
       },
       onCommitted: async (mode) => {
+        const current = await db.readState();
+        const fromMode = current.systemMode;
         await patchRetry(db, { systemMode: mode });
+        if (fromMode !== mode) {
+          const at = (input.now ?? (() => new Date()))().toISOString();
+          await db.insertChange(modeChange({ at, fromMode, toMode: mode, source: modeChangeSource(input.source) }));
+        }
       },
     });
     return {
@@ -694,12 +713,13 @@ export async function executeModePress(
 
 export async function recalibrateModeShared(
   db: SetpointDb,
-  input: { mode: unknown },
+  input: { mode: unknown; now?: () => Date },
 ): Promise<{ previous: SystemMode; systemMode: KnownMode; setpoint: number | null; version: number }> {
   if (!isKnownMode(input.mode)) {
     throw new RecalibrateError('Mode must be heat, off, or cool.', 'invalid');
   }
   const mode = input.mode;
+  const now = input.now ?? (() => new Date());
   const acquired = await db.acquireLease(MODE_RECALIBRATE_OWNER, RECALIBRATE_LEASE_SECONDS);
   if (!acquired) {
     throw new RecalibrateError('A press is running. Wait for it to finish before recalibrating.', 'busy');
@@ -707,6 +727,11 @@ export async function recalibrateModeShared(
   try {
     const state = await db.readState();
     const saved = await patchRetry(db, { systemMode: mode });
+    if (state.systemMode !== mode) {
+      await db.insertChange(
+        modeChange({ at: now().toISOString(), fromMode: state.systemMode, toMode: mode, source: 'recalibrated' }),
+      );
+    }
     return { previous: state.systemMode, systemMode: mode, setpoint: saved.virtualSetpoint, version: saved.version };
   } finally {
     await db.releaseLease(MODE_RECALIBRATE_OWNER);

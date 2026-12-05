@@ -37,6 +37,7 @@ const migration = [
   'supabase/migrations/20261113090000_history_windows.sql',
   'supabase/migrations/20261118120000_system_mode.sql',
   'supabase/migrations/20261125120000_schedule_event_mode.sql',
+  'supabase/migrations/20261205120000_mode_change_history.sql',
 ]
   .map((file) => readFileSync(path.join(process.cwd(), file), 'utf8'))
   .join('\n');
@@ -661,19 +662,24 @@ describe('shared server', () => {
     expect(after.coolSetpoint).toBe(74);
     expect(after.virtualSetpoint).toBe(74);
     expect((await db.readLease()).phase).toBe('idle');
-    const changes = await pg.query<{ setpoint: number; source: string; label: string }>(
-      `select setpoint, source, label from public.setpoint_changes order by id`,
-    );
+    const changes = await pg.query<{
+      setpoint: number | null;
+      source: string;
+      label: string;
+      from_mode: string | null;
+      to_mode: string | null;
+    }>(`select setpoint, source, label, from_mode, to_mode from public.setpoint_changes order by id`);
     expect(changes.rows).toEqual([
-      { setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°' },
-      { setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°' },
+      { setpoint: null, source: 'recalibrated', label: 'Heat to Cool', from_mode: 'heat', to_mode: 'cool' },
+      { setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°', from_mode: null, to_mode: null },
+      { setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°', from_mode: null, to_mode: null },
     ]);
 
     const same = await recalibrate({ mode: 'cool', heatF: 68, coolF: 74 });
     expect(same.status).toBe(200);
     expect((await db.readState()).version).toBe(after.version);
     const still = await pg.query<{ n: number }>(`select count(*)::int as n from public.setpoint_changes`);
-    expect(still.rows[0]?.n).toBe(2);
+    expect(still.rows[0]?.n).toBe(3);
 
     const heatOnly = await recalibrate({ heatF: 67 });
     expect(heatOnly.status).toBe(200);
@@ -685,6 +691,7 @@ describe('shared server', () => {
     expect(cooled.version).toBe(after.version + 1);
     const labels = await pg.query<{ label: string }>(`select label from public.setpoint_changes order by id`);
     expect(labels.rows.map((row) => row.label)).toEqual([
+      'Heat to Cool',
       'Recalibrated Heat · 68°',
       'Recalibrated Cool · 74°',
       'Recalibrated Heat · 67°',
@@ -723,6 +730,18 @@ describe('shared server', () => {
     expect(after.coolSetpoint).toBe(74);
     expect(after.virtualSetpoint).toBeNull();
     expect((await saved.json()).setpoint).toBeNull();
+    const changes = await pg.query<{
+      setpoint: number | null;
+      source: string;
+      label: string;
+      from_mode: string | null;
+      to_mode: string | null;
+    }>(`select setpoint, source, label, from_mode, to_mode from public.setpoint_changes order by id`);
+    expect(changes.rows).toEqual([
+      { setpoint: null, source: 'recalibrated', label: 'Unknown to Off', from_mode: 'unknown', to_mode: 'off' },
+      { setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°', from_mode: null, to_mode: null },
+      { setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°', from_mode: null, to_mode: null },
+    ]);
   });
 
   it('recalibrates mode and both setpoints through the MCP tool without pressing', async () => {
@@ -755,7 +774,11 @@ describe('shared server', () => {
     expect(state.coolSetpoint).toBe(74);
     expect(state.virtualSetpoint).toBe(74);
     const changes = await pg.query<{ label: string }>(`select label from public.setpoint_changes order by id`);
-    expect(changes.rows.map((row) => row.label)).toEqual(['Recalibrated Heat · 68°', 'Recalibrated Cool · 74°']);
+    expect(changes.rows.map((row) => row.label)).toEqual([
+      'Heat to Cool',
+      'Recalibrated Heat · 68°',
+      'Recalibrated Cool · 74°',
+    ]);
   });
 
   it('refuses to recalibrate while a press is running', async () => {
@@ -1449,6 +1472,122 @@ describe('shared server', () => {
     expect(presses).toEqual(['mode']);
   });
 
+  it('logs set_mode to Off and the app mode button with no temperature', async () => {
+    await db.patchState(null, {
+      settings: { ...settings, modeStep: 1 },
+      deviceMap: { up: bot('up'), down: bot('down'), mode: bot('mode'), meter: { ...bot('meter'), deviceType: 'Meter' } },
+      systemMode: 'heat',
+      heatSetpoint: 65,
+      coolSetpoint: 74,
+    });
+    const moved = await handleMcp(
+      db,
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_mode', arguments: { mode: 'off' } } },
+      {
+        now: () => wednesdayMorning,
+        armMs: 0,
+        timing: fast,
+        pressMode: async () => undefined,
+      },
+    );
+    expect(textOf(moved)).toContain('"status":"done"');
+    expect((await db.readState()).systemMode).toBe('off');
+    expect((await db.readState()).virtualSetpoint).toBeNull();
+
+    await db.patchState(null, { systemMode: 'heat' });
+    const app = await handleSetMode(
+      new Request('http://local/set-mode', {
+        method: 'POST',
+        headers: appHeaders(),
+        body: JSON.stringify({ mode: 'off' }),
+      }),
+      {
+        db,
+        env: appEnv(),
+        now: () => wednesdayMorning,
+        timing: fast,
+        pressDevice: async () => undefined,
+      },
+    );
+    expect(await app.json()).toMatchObject({ status: 'done', systemMode: 'off' });
+
+    const rows = await pg.query<{
+      setpoint: number | null;
+      source: string;
+      label: string;
+      from_mode: string | null;
+      to_mode: string | null;
+    }>(`select setpoint, source, label, from_mode, to_mode from public.setpoint_changes order by id`);
+    expect(rows.rows).toEqual([
+      { setpoint: null, source: 'mcp', label: 'Heat to Off', from_mode: 'heat', to_mode: 'off' },
+      { setpoint: null, source: 'set-mode', label: 'Heat to Off', from_mode: 'heat', to_mode: 'off' },
+    ]);
+    await expect(
+      pg.exec(`insert into public.setpoint_changes (setpoint, source, label) values (null, 'mcp', 'Missing modes')`),
+    ).rejects.toThrow(/setpoint_changes_shape_check/);
+
+    const page = await handleHistory(
+      new Request('http://local/history?view=changes&limit=10', { headers: appHeaders() }),
+      { db, env: appEnv() },
+    );
+    const body = (await page.json()) as {
+      changes: { at: string; label: string; setpoint: number | null; source: string; fromMode: string | null; toMode: string | null }[];
+    };
+    expect(body.changes[0]).toMatchObject({
+      setpoint: null,
+      source: 'set-mode',
+      label: 'Heat to Off',
+      fromMode: 'heat',
+      toMode: 'off',
+    });
+    expect(Date.parse(body.changes[0]?.at ?? '')).toBe(wednesdayMorning.getTime());
+    expect(body.changes[1]).toMatchObject({ label: 'Heat to Off', setpoint: null, source: 'mcp', fromMode: 'heat', toMode: 'off' });
+    expect(body.changes[0]?.label).not.toContain('°');
+  });
+
+  it('logs recalibrate_mode only when the mode changes', async () => {
+    const env = appEnv();
+    const call = (mode: string) =>
+      handleRecalibrateMode(
+        new Request('http://local/recalibrate-mode', {
+          method: 'POST',
+          headers: appHeaders(),
+          body: JSON.stringify({ mode }),
+        }),
+        { db, env, now: () => wednesdayMorning },
+      );
+    const saved = await call('off');
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).setpoint).toBeNull();
+    const rows = await pg.query<{
+      setpoint: number | null;
+      source: string;
+      label: string;
+      from_mode: string | null;
+      to_mode: string | null;
+      changed_at: Date;
+    }>(`select setpoint, source, label, from_mode, to_mode, changed_at from public.setpoint_changes order by id`);
+    expect(rows.rows.map(({ setpoint, source, label, from_mode, to_mode }) => ({ setpoint, source, label, from_mode, to_mode }))).toEqual([
+      { setpoint: null, source: 'recalibrated', label: 'Heat to Off', from_mode: 'heat', to_mode: 'off' },
+    ]);
+    expect(new Date(rows.rows[0]?.changed_at ?? 0).toISOString()).toBe(wednesdayMorning.toISOString());
+
+    const same = await call('off');
+    expect(same.status).toBe(200);
+    const still = await pg.query<{ n: number }>(`select count(*)::int as n from public.setpoint_changes`);
+    expect(still.rows[0]?.n).toBe(1);
+
+    const cooled = await call('cool');
+    expect(cooled.status).toBe(200);
+    const labels = await pg.query<{ label: string; setpoint: number | null }>(
+      `select label, setpoint from public.setpoint_changes order by id`,
+    );
+    expect(labels.rows).toEqual([
+      { label: 'Heat to Off', setpoint: null },
+      { label: 'Off to Cool', setpoint: null },
+    ]);
+  });
+
   it('reads bot batteries once and reports a low battery', async () => {
     await db.patchState(null, {
       deviceMap: { up: bot('up'), down: bot('down'), mode: bot('mode'), meter: { ...bot('meter'), deviceType: 'Meter' } },
@@ -1676,6 +1815,13 @@ describe('shared server', () => {
     expect(after.systemMode).toBe('off');
     expect(after.heatSetpoint).toBe(66);
     expect(after.virtualSetpoint).toBeNull();
+    const modeChanges = await pg.query<{ setpoint: number | null; source: string; label: string }>(
+      `select setpoint, source, label from public.setpoint_changes order by id`,
+    );
+    expect(modeChanges.rows).toEqual([
+      { setpoint: null, source: 'mcp', label: 'Heat to Cool' },
+      { setpoint: null, source: 'mcp', label: 'Cool to Off' },
+    ]);
   });
 
   it('defers a scheduled tick while a mode change holds the lease', async () => {
@@ -1859,6 +2005,18 @@ describe('shared server', () => {
       expect(state.virtualSetpoint).toBeNull();
       expect(state.records.find((record) => record.label === 'Away')?.message).toContain('No temperature presses');
       expect(state.schedulePhase).toBe('armed');
+      const changes = await pg.query<{
+        setpoint: number | null;
+        source: string;
+        label: string;
+        from_mode: string | null;
+        to_mode: string | null;
+        changed_at: Date;
+      }>(`select setpoint, source, label, from_mode, to_mode, changed_at from public.setpoint_changes order by id`);
+      expect(changes.rows.map(({ setpoint, source, label, from_mode, to_mode }) => ({ setpoint, source, label, from_mode, to_mode }))).toEqual([
+        { setpoint: null, source: 'schedule', label: 'Heat to Off', from_mode: 'heat', to_mode: 'off' },
+      ]);
+      expect(new Date(changes.rows[0]?.changed_at ?? 0).toISOString()).toBe(eightThirty.toISOString());
     });
 
     it('stops on a lost mode press, leaves later schedules armed, and applies only the latest missed change', async () => {
@@ -2186,6 +2344,23 @@ describe('rest client', () => {
       { p_before_at: null, p_before_id: null, p_limit: 16 },
       { p_before_at: '2026-04-21T17:39:04+00:00', p_before_id: 42, p_limit: 16 },
     ]);
+    await db.insertChange({
+      at: '2026-11-11T15:00:00.000Z',
+      setpoint: null,
+      source: 'set-mode',
+      label: 'Heat to Off',
+      fromMode: 'heat',
+      toMode: 'off',
+    });
+    const insertCall = calls.find((call) => call.url.endsWith('/insert_setpoint_change'));
+    expect(JSON.parse(insertCall?.body ?? '{}')).toEqual({
+      p_at: '2026-11-11T15:00:00.000Z',
+      p_setpoint: null,
+      p_source: 'set-mode',
+      p_label: 'Heat to Off',
+      p_from_mode: 'heat',
+      p_to_mode: 'off',
+    });
     expect(await db.readBounds()).toEqual({ firstAt: '2025-11-22T14:05:00+00:00', lastAt: null });
     expect(JSON.parse(calls.find((call) => call.url.endsWith('/meter_read_bounds'))?.body ?? 'null')).toEqual({});
   });

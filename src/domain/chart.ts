@@ -257,6 +257,12 @@ export function describeChangeSource(change: SetpointChange, events: ScheduleEve
   if (change.source === 'recalibrated') {
     return 'Recalibrated';
   }
+  if (change.source === 'mcp') {
+    return 'MCP';
+  }
+  if (change.source === 'set-mode') {
+    return 'Mode';
+  }
   if (change.source === 'schedule') {
     const event = scheduleEventFor(change, events);
     return event ? `Schedule · ${event.label}` : 'Schedule';
@@ -278,7 +284,11 @@ function scheduleEventFor(change: SetpointChange, events: ScheduleEvent[]): Sche
   const minuteOfDay = instant.hour * 60 + instant.minute;
   let best: { event: ScheduleEvent; late: number } | null = null;
   for (const event of events) {
-    if (!event.enabled || event.targetF !== change.setpoint || !event.days.includes(instant.weekday)) {
+    if (!event.enabled || !event.days.includes(instant.weekday)) {
+      continue;
+    }
+    const matches = change.toMode ? event.mode === change.toMode : event.targetF === change.setpoint;
+    if (!matches) {
       continue;
     }
     const late = minuteOfDay - (event.hour * 60 + event.minute);
@@ -290,6 +300,21 @@ function scheduleEventFor(change: SetpointChange, events: ScheduleEvent[]): Sche
     }
   }
   return best?.event ?? null;
+}
+
+export function changeCaption(
+  change: SetpointChange,
+  events: ScheduleEvent[],
+  withYear: boolean,
+  place: 'list' | 'chart',
+): string {
+  const when = formatReadoutTime(change.at, { withYear });
+  const source = describeChangeSource(change, events);
+  if (change.setpoint === null) {
+    return `${when} · ${source}`;
+  }
+  const degrees = `${change.setpoint}°`;
+  return place === 'chart' ? `Set to ${degrees} · ${when} · ${source}` : `${degrees} · ${when} · ${source}`;
 }
 
 export type ChartFocus =

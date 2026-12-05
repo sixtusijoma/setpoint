@@ -280,7 +280,7 @@ export async function handleRecalibrateMode(request: Request, options: HandlerOp
   }
   const body = (await request.json()) as { mode?: unknown };
   try {
-    const result = await recalibrateModeShared(options.db, { mode: body.mode });
+    const result = await recalibrateModeShared(options.db, { mode: body.mode, now: options.now });
     return json(request, options.env, result);
   } catch (error) {
     if (error instanceof RecalibrateError) {
@@ -437,7 +437,14 @@ export async function handleHistory(request: Request, options: HandlerOptions): 
     const listed = await options.db.listChangesPage(page.before, page.limit);
     const last = listed.changes[listed.changes.length - 1];
     return json(request, options.env, {
-      changes: listed.changes.map(({ at, setpoint, source, label }) => ({ at, setpoint, source, label })),
+      changes: listed.changes.map(({ at, setpoint, source, label, fromMode, toMode }) => ({
+        at,
+        setpoint,
+        source,
+        label,
+        fromMode: fromMode ?? null,
+        toMode: toMode ?? null,
+      })),
       nextCursor: listed.more && last ? encodeChangeCursor({ at: last.at, id: last.id }) : null,
     });
   }

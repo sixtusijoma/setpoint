@@ -252,6 +252,15 @@ function cleanChanges(value: unknown): SetpointChange[] {
     return [];
   }
   return value
-    .filter((item) => item && typeof item.at === 'string' && typeof item.setpoint === 'number')
+    .filter((item) => {
+      if (!item || typeof item !== 'object' || typeof (item as SetpointChange).at !== 'string') {
+        return false;
+      }
+      const change = item as SetpointChange;
+      if (typeof change.setpoint === 'number') {
+        return true;
+      }
+      return change.setpoint === null && typeof change.fromMode === 'string' && typeof change.toMode === 'string';
+    })
     .slice(-400) as SetpointChange[];
 }

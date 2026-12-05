@@ -84,7 +84,14 @@ function argsFor(name: string, params: unknown[]): Record<string, unknown> {
     return { p_rows: typeof params[0] === 'string' ? JSON.parse(params[0]) : params[0] };
   }
   if (name === 'insert_setpoint_change') {
-    return { p_at: params[0], p_setpoint: params[1], p_source: params[2], p_label: params[3] };
+    return {
+      p_at: params[0],
+      p_setpoint: params[1],
+      p_source: params[2],
+      p_label: params[3],
+      p_from_mode: params[4] ?? null,
+      p_to_mode: params[5] ?? null,
+    };
   }
   if (name === 'list_meter_reads') {
     return { p_since: params[0], p_until: params[1] ?? null, p_bucket_seconds: params[2] ?? 0 };
