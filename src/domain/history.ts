@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 
-import { modeLabel, type KnownMode, type SystemMode } from './systemMode';
+import { isKnownMode, modeLabel, type KnownMode, type SystemMode } from './systemMode';
 import { TIME_ZONE } from './time';
 
 export type HistorySample = {
@@ -17,7 +17,12 @@ export type SetpointChange = {
   label: string;
   fromMode?: string | null;
   toMode?: string | null;
+  mode?: string | null;
 };
+
+export function entryMode(mode: SystemMode): KnownMode | null {
+  return isKnownMode(mode) ? mode : null;
+}
 
 export function modeChange(input: {
   at: string;

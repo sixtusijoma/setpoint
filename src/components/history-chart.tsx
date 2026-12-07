@@ -1,6 +1,7 @@
 import {
   bucketLabel,
   changeCaption,
+  changeTitle,
   chartGeometry,
   dataSignature,
   focusWithin,
@@ -198,7 +199,7 @@ export function HistoryChart({
         <View testID="history-chart-detail" style={styles.detail}>
           <View style={styles.detailBar} />
           <View style={styles.detailText}>
-            <Text style={styles.detailTitle}>{marker.label}</Text>
+            <Text style={styles.detailTitle}>{changeTitle(marker)}</Text>
             <Text style={styles.detailBody}>{changeCaption(marker, events, withYear, 'chart')}</Text>
           </View>
         </View>

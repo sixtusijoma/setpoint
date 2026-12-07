@@ -15,7 +15,7 @@ import { isKnownMode, modeStepOf, type KnownMode, type SystemMode } from '../dom
 import { holdFor, planDue, scheduleEditResetsCursor, type ScheduleEvent } from '../domain/schedule';
 import type { ModePressReport } from '../domain/scheduleApply';
 import { runDueSchedule } from '../domain/scheduleRunner';
-import { modeChange, type HistorySample } from '../domain/history';
+import { entryMode, modeChange, type HistorySample } from '../domain/history';
 import { SWITCHBOT_TIMEOUT_MS } from '../devices/switchbot';
 import type { SetpointDb } from './sqlDb';
 import type { CommandResult, ServerDeviceMap, SharedSnapshot } from './types';
@@ -190,6 +190,7 @@ export async function executeSharedPress(
           setpoint,
           source: mark.source,
           label: mark.label,
+          mode: entryMode(initial.systemMode),
         });
       },
     });
@@ -586,8 +587,15 @@ export async function recalibrateShared(db: SetpointDb, input: RecalibrateInput)
     if (mode !== undefined && mode !== state.systemMode) {
       await db.insertChange(modeChange({ at, fromMode: state.systemMode, toMode: mode, source: 'recalibrated' }));
     }
+    const modeAtWrite = entryMode(saved.systemMode);
     for (const entry of logs) {
-      await db.insertChange({ at, setpoint: entry.setpoint, source: 'recalibrated', label: entry.label });
+      await db.insertChange({
+        at,
+        setpoint: entry.setpoint,
+        source: 'recalibrated',
+        label: entry.label,
+        mode: modeAtWrite,
+      });
     }
     return {
       previous,

@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 
 import type { HistorySample, SetpointChange } from './history';
 import type { ScheduleEvent } from './schedule';
+import { modeLabel } from './systemMode';
 import { TIME_ZONE } from './time';
 
 export type ChartMetric = 'temperatureF' | 'humidity' | 'co2Ppm';
@@ -300,6 +301,13 @@ function scheduleEventFor(change: SetpointChange, events: ScheduleEvent[]): Sche
     }
   }
   return best?.event ?? null;
+}
+
+export function changeTitle(change: SetpointChange): string {
+  if (change.setpoint !== null && (change.mode === 'heat' || change.mode === 'off' || change.mode === 'cool')) {
+    return `${change.label} · ${modeLabel(change.mode)}`;
+  }
+  return change.label;
 }
 
 export function changeCaption(

@@ -26,8 +26,8 @@ describe('recalibrate record', () => {
     expect(next.virtualSetpoint).toBe(74);
     expect(next.changes.slice(-3)).toEqual([
       { at, setpoint: null, source: 'recalibrated', label: 'Heat to Cool', fromMode: 'heat', toMode: 'cool' },
-      { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°' },
-      { at, setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°' },
+      { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°', mode: 'cool' },
+      { at, setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°', mode: 'cool' },
     ]);
     expect(next.log[0]).toMatchObject({
       kind: 'calibration',
@@ -42,7 +42,7 @@ describe('recalibrate record', () => {
     expect(next.heatSetpoint).toBe(70);
     expect(next.coolSetpoint).toBe(74);
     expect(next.virtualSetpoint).toBe(70);
-    expect(next.changes).toEqual([{ at, setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°' }]);
+    expect(next.changes).toEqual([{ at, setpoint: 74, source: 'recalibrated', label: 'Recalibrated Cool · 74°', mode: 'heat' }]);
     expect(next.log[0]?.message).toBe('Recalibrated the Cool setpoint to 74°. No buttons were pressed.');
   });
 
@@ -54,7 +54,7 @@ describe('recalibrate record', () => {
     expect(next.virtualSetpoint).toBeNull();
     expect(next.changes).toEqual([
       { at, setpoint: null, source: 'recalibrated', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
-      { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°' },
+      { at, setpoint: 68, source: 'recalibrated', label: 'Recalibrated Heat · 68°', mode: 'off' },
     ]);
     expect(next.changes[0]?.setpoint).toBeNull();
     expect(next.log[0]?.message).toBe('The thermostat is Off. Recalibrated the Heat setpoint to 68°. No buttons were pressed.');

@@ -140,8 +140,8 @@ export function createSqlDb(query: Query): SetpointDb {
     },
     async insertChange(change) {
       await query(
-        'select public.insert_setpoint_change($1::timestamptz, $2::int, $3::text, $4::text, $5::text, $6::text)',
-        [change.at, change.setpoint, change.source, change.label, change.fromMode ?? null, change.toMode ?? null],
+        'select public.insert_setpoint_change($1::timestamptz, $2::int, $3::text, $4::text, $5::text, $6::text, $7::text)',
+        [change.at, change.setpoint, change.source, change.label, change.fromMode ?? null, change.toMode ?? null, change.mode ?? null],
       );
     },
     async listReads(sinceIso, untilIso = null, bucketSeconds = 0) {

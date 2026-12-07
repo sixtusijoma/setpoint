@@ -91,6 +91,7 @@ function argsFor(name: string, params: unknown[]): Record<string, unknown> {
       p_label: params[3],
       p_from_mode: params[4] ?? null,
       p_to_mode: params[5] ?? null,
+      p_mode: params[6] ?? null,
     };
   }
   if (name === 'list_meter_reads') {
