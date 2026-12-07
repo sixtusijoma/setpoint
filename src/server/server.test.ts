@@ -1696,7 +1696,7 @@ describe('shared server', () => {
           from public.setpoint_changes as earlier
           where earlier.setpoint is null
             and earlier.to_mode in ('heat', 'off', 'cool')
-            and (earlier.changed_at, earlier.id) <= (later.changed_at, later.id)
+            and earlier.changed_at <= later.changed_at
           order by earlier.changed_at desc, earlier.id desc
           limit 1
         ) as to_mode
@@ -1712,12 +1712,12 @@ describe('shared server', () => {
     );
     expect(rows.rows).toEqual([
       { label: 'Before', mode: null },
-      { label: 'Same instant before mode', mode: null },
+      { label: 'Same instant before mode', mode: 'cool' },
       { label: 'Heat to Cool', mode: null },
       { label: 'Same instant after mode', mode: 'cool' },
       { label: 'While cool', mode: 'cool' },
       { label: 'Already set', mode: 'heat' },
-      { label: 'Before off', mode: 'cool' },
+      { label: 'Before off', mode: 'off' },
       { label: 'Cool to Off', mode: null },
       { label: 'While off', mode: 'off' },
     ]);

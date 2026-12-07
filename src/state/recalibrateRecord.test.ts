@@ -60,6 +60,25 @@ describe('recalibrate record', () => {
     expect(next.log[0]?.message).toBe('The thermostat is Off. Recalibrated the Heat setpoint to 68°. No buttons were pressed.');
   });
 
+  it('gives a calibrated row the mode named with it', () => {
+    const earlier = '2026-11-22T15:00:00.000Z';
+    const prev = tracked({
+      systemMode: 'unknown',
+      virtualSetpoint: 70,
+      changes: [
+        { at: earlier, setpoint: 70, source: 'manual', label: 'Calibrated · 70°' },
+        { at, setpoint: 70, source: 'manual', label: 'Calibrated · 70°' },
+      ],
+    });
+    const next = recordRecalibration(prev, { mode: 'heat', heat: null, cool: null }, at);
+    expect(next.systemMode).toBe('heat');
+    expect(next.changes).toEqual([
+      { at: earlier, setpoint: 70, source: 'manual', label: 'Calibrated · 70°', mode: 'heat' },
+      { at, setpoint: 70, source: 'manual', label: 'Calibrated · 70°', mode: 'heat' },
+      { at, setpoint: null, source: 'recalibrated', label: 'Unknown to Heat', fromMode: 'unknown', toMode: 'heat' },
+    ]);
+  });
+
   it('leaves the record alone when nothing was asked for', () => {
     const prev = tracked();
     const write: RecalibrateWrite = { mode: null, heat: null, cool: null };

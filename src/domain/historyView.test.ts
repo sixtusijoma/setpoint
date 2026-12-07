@@ -29,6 +29,7 @@ import {
   encodeChangeCursor,
   pageLocalChanges,
   readChangePage,
+  seedDemoHistory,
   type HistorySample,
   type SetpointChange,
 } from '@/domain/history';
@@ -587,5 +588,19 @@ describe('chart focus', () => {
     expect(dataSignature(samples, [])).toBe(dataSignature([...samples], []));
     expect(dataSignature(samples, [])).not.toBe(dataSignature(hourly(4), []));
     expect(dataSignature(samples, [])).not.toBe(dataSignature(samples, [change(1)]));
+  });
+});
+
+describe('demo schedule history', () => {
+  it('names Wake and Sleep with Heat', () => {
+    const seeded = seedDemoHistory(new Date('2026-12-06T18:00:00.000Z'));
+    const wake = seeded.changes.filter((change) => change.label === 'Wake');
+    const sleep = seeded.changes.filter((change) => change.label === 'Sleep');
+    expect(wake.length).toBeGreaterThan(0);
+    expect(sleep.length).toBeGreaterThan(0);
+    expect(wake.every((change) => change.mode === 'heat' && change.setpoint === 70)).toBe(true);
+    expect(sleep.every((change) => change.mode === 'heat' && change.setpoint === 66)).toBe(true);
+    expect(changeTitle(wake[0] ?? change(0))).toBe('Wake · Heat');
+    expect(changeTitle(sleep[0] ?? change(0))).toBe('Sleep · Heat');
   });
 });
