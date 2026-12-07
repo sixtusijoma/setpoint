@@ -48,14 +48,16 @@ describe('persisted schedule mode', () => {
     state.systemMode = 'off';
     state.virtualSetpoint = null;
     state.changes = [
-      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°' },
+      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°', mode: 'heat' },
+      { at: now, setpoint: 68, source: 'manual', label: 'Manual · 68°' },
       { at: now, setpoint: null, source: 'set-mode', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
       { at: now, setpoint: null, source: 'set-mode', label: 'Missing modes' },
     ];
     await savePersisted(state);
     const loaded = await loadPersisted(now);
     expect(loaded?.changes).toEqual([
-      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°' },
+      { at: now, setpoint: 65, source: 'recalibrated', label: 'Recalibrated Heat · 65°', mode: 'heat' },
+      { at: now, setpoint: 68, source: 'manual', label: 'Manual · 68°' },
       { at: now, setpoint: null, source: 'set-mode', label: 'Heat to Off', fromMode: 'heat', toMode: 'off' },
     ]);
     expect(loaded?.systemMode).toBe('off');

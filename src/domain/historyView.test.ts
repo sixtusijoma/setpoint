@@ -4,6 +4,7 @@ import { changeLogItems, idleChangeLog, pendingPage, reduceChangeLog, type Chang
 import {
   bucketLabel,
   changeCaption,
+  changeTitle,
   chartGeometry,
   dataSignature,
   describeChangeSource,
@@ -496,6 +497,12 @@ describe('chart geometry', () => {
     const manual = at('2026-11-11T15:00:00.000Z', 'manual', 'Manual · 70°', 70);
     expect(changeCaption(manual, events, false, 'list')).toBe('70° · Wed, Nov 11 · 10:00 AM ET · Manual');
     expect(changeCaption(manual, events, false, 'chart')).toBe('Set to 70° · Wed, Nov 11 · 10:00 AM ET · Manual');
+    expect(changeTitle(manual)).toBe('Manual · 70°');
+    expect(changeTitle({ ...manual, label: 'Manual · 68°', setpoint: 68, mode: 'heat' })).toBe('Manual · 68° · Heat');
+    expect(changeTitle({ ...manual, mode: 'cool' })).toBe('Manual · 70° · Cool');
+    expect(changeTitle({ ...manual, mode: 'off' })).toBe('Manual · 70° · Off');
+    expect(changeTitle({ ...off, mode: 'heat' })).toBe('Heat to Off');
+    expect(changeTitle({ ...manual, mode: null })).toBe('Manual · 70°');
   });
 
   it('draws an Off mode change, with no temperature, as a line and lists it first', () => {

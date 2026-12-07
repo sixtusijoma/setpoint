@@ -10,7 +10,7 @@ import {
   reduceChangeLog,
   type ChangeLog,
 } from '@/domain/changeLog';
-import { changeCaption, type ChartMetric } from '@/domain/chart';
+import { changeCaption, changeTitle, type ChartMetric } from '@/domain/chart';
 import { changeKey, type HistorySpan, type SetpointChange } from '@/domain/history';
 import {
   canStepBack,
@@ -337,7 +337,7 @@ function ChangeRow({ change, events, thisYear }: { change: SetpointChange; event
   const withYear = etDay(change.at).slice(0, 4) !== thisYear;
   return (
     <View testID="history-marker" style={styles.marker}>
-      <Text style={styles.markerTitle}>{change.label}</Text>
+      <Text style={styles.markerTitle}>{changeTitle(change)}</Text>
       <Text style={styles.body}>{changeCaption(change, events, withYear, 'list')}</Text>
     </View>
   );

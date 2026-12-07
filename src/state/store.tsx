@@ -66,7 +66,7 @@ import { runDueSchedule } from '@/domain/scheduleRunner';
 import { isKnownMode, modeLabel, type KnownMode, type SystemMode } from '@/domain/systemMode';
 import { alreadyInMode, PICK_MODE_REASON } from '@/domain/recalibrateDraft';
 import { formatClock } from '@/domain/time';
-import { LOCAL_HISTORY_CAP, pageLocalChanges, seedDemoHistory, type ChangePage } from '@/domain/history';
+import { entryMode, LOCAL_HISTORY_CAP, pageLocalChanges, seedDemoHistory, type ChangePage } from '@/domain/history';
 import { localWindowData, type HistoryWindow, type HistoryWindowData } from '@/domain/historyWindow';
 import { mergeMeterHistory, parseMeterCsv } from '@/domain/meterCsv';
 import { driftClimate, initialClimate } from '@/devices/simulator';
@@ -1039,7 +1039,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               return appendLog(
                 {
                   ...next,
-                  changes: [...next.changes, { at, setpoint, source: mark.source, label: mark.label }].slice(-400),
+                  changes: [...next.changes, { at, setpoint, source: mark.source, label: mark.label, mode: entryMode(prev.systemMode) }].slice(-400),
                 },
                 'press',
                 `${action.direction === 'up' ? 'Up bot' : 'Down bot'} press. Setpoint ${setpoint}°.`,

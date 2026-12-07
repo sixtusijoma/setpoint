@@ -1,4 +1,4 @@
-import { modeChange } from '@/domain/history';
+import { entryMode, modeChange } from '@/domain/history';
 import { recalibrateChangeLabel } from '@/domain/recalibrateDraft';
 import { climateOf, reduceClimate } from '@/domain/modeSetpoint';
 import { isKnownMode, modeLabel, type KnownMode, type SystemMode } from '@/domain/systemMode';
@@ -42,14 +42,15 @@ export function recordRecalibration(prev: Persisted, write: RecalibrateWrite, at
   }
   const next = applyClimate(prev, climate.state);
   const changes = [...next.changes];
+  const mode = entryMode(write.mode ?? prev.systemMode);
   if (write.mode !== null && write.mode !== prev.systemMode) {
     changes.push(modeChange({ at, fromMode: prev.systemMode, toMode: write.mode, source: 'recalibrated' }));
   }
   if (write.heat !== null) {
-    changes.push({ at, setpoint: write.heat, source: 'recalibrated', label: recalibrateChangeLabel('heat', write.heat) });
+    changes.push({ at, setpoint: write.heat, source: 'recalibrated', label: recalibrateChangeLabel('heat', write.heat), mode });
   }
   if (write.cool !== null) {
-    changes.push({ at, setpoint: write.cool, source: 'recalibrated', label: recalibrateChangeLabel('cool', write.cool) });
+    changes.push({ at, setpoint: write.cool, source: 'recalibrated', label: recalibrateChangeLabel('cool', write.cool), mode });
   }
   return appendLog({ ...next, changes: changes.slice(-400) }, 'calibration', recalibrateNote(write), at);
 }
