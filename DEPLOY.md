@@ -79,7 +79,7 @@ supabase functions deploy recalibrate
 supabase functions deploy history
 ```
 
-Run the migration first. It adds `setpoint_changes.mode` and fills older temperature rows from mode-change rows where that is reliable. `press` records the mode for app presses, including a temperature change that was waiting behind a mode change. `mcp` records it for `set_to` and `nudge`, and `room_history` returns it. `tick` records it for a schedule temperature change. `recalibrate` records the mode active after the save. `history` returns `mode` on the chart window and the paged list. Mode-change rows are unchanged. Do not publish an EAS update for the server change alone. An older app still lists the rows and omits the mode.
+Run the migration first. It adds `setpoint_changes.mode` and fills older temperature rows from the latest mode-change row at or before the same time, including a temperature row written in that same save. Rows with no earlier mode change stay empty. `press` records the mode for app presses, including a temperature change that was waiting behind a mode change. `mcp` records it for `set_to` and `nudge`, and `room_history` returns it. `tick` records it for a schedule temperature change. `recalibrate` records the mode active after the save. `history` returns `mode` on the chart window and the paged list. Mode-change rows are unchanged. Do not publish an EAS update for the server change alone. An older app still lists the rows and omits the mode.
 
 Mode changes in History need `supabase db push` for `20261205120000_mode_change_history.sql`, then:
 

@@ -34,7 +34,7 @@ from (
     from public.setpoint_changes as earlier
     where earlier.setpoint is null
       and earlier.to_mode in ('heat', 'off', 'cool')
-      and (earlier.changed_at, earlier.id) <= (later.changed_at, later.id)
+      and earlier.changed_at <= later.changed_at
     order by earlier.changed_at desc, earlier.id desc
     limit 1
   ) as to_mode

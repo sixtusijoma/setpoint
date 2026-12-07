@@ -342,10 +342,10 @@ export function seedDemoHistory(now: Date): { history: HistorySample[]; changes:
     const night = new Date(end - day * DAY_MS);
     night.setUTCHours(3, 0, 0, 0);
     if (morning.getTime() <= end) {
-      changes.push({ at: morning.toISOString(), setpoint: 70, source: 'schedule', label: 'Wake' });
+      changes.push({ at: morning.toISOString(), setpoint: 70, source: 'schedule', label: 'Wake', mode: 'heat' });
     }
     if (night.getTime() <= end) {
-      changes.push({ at: night.toISOString(), setpoint: 66, source: 'schedule', label: 'Sleep' });
+      changes.push({ at: night.toISOString(), setpoint: 66, source: 'schedule', label: 'Sleep', mode: 'heat' });
     }
   }
   changes.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));

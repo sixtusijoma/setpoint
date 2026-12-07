@@ -1,4 +1,4 @@
-import { entryMode, modeChange } from '@/domain/history';
+import { entryMode, modeChange, type SetpointChange } from '@/domain/history';
 import { recalibrateChangeLabel } from '@/domain/recalibrateDraft';
 import { climateOf, reduceClimate } from '@/domain/modeSetpoint';
 import { isKnownMode, modeLabel, type KnownMode, type SystemMode } from '@/domain/systemMode';
@@ -27,6 +27,24 @@ export function recalibrateNote(write: RecalibrateWrite): string {
   return lines.join(' ');
 }
 
+function stampKnownMode(changes: SetpointChange[], mode: 'heat' | 'off' | 'cool', at: string, fromUnknown: boolean): SetpointChange[] {
+  const stamped = changes.map((change) =>
+    change.setpoint !== null && change.mode == null && change.at === at ? { ...change, mode } : change,
+  );
+  if (!fromUnknown) {
+    return stamped;
+  }
+  for (let index = stamped.length - 1; index >= 0; index -= 1) {
+    const change = stamped[index];
+    if (change && change.setpoint !== null && change.mode == null && change.label.startsWith('Calibrated')) {
+      const copy = stamped.slice();
+      copy[index] = { ...change, mode };
+      return copy;
+    }
+  }
+  return stamped;
+}
+
 export function recordRecalibration(prev: Persisted, write: RecalibrateWrite, at: string): Persisted {
   if (write.mode === null && write.heat === null && write.cool === null) {
     return prev;
@@ -41,11 +59,13 @@ export function recordRecalibration(prev: Persisted, write: RecalibrateWrite, at
     return prev;
   }
   const next = applyClimate(prev, climate.state);
-  const changes = [...next.changes];
-  const mode = entryMode(write.mode ?? prev.systemMode);
-  if (write.mode !== null && write.mode !== prev.systemMode) {
+  const named = entryMode(write.mode ?? prev.systemMode);
+  let changes = [...next.changes];
+  if (named && write.mode !== null && write.mode !== prev.systemMode) {
+    changes = stampKnownMode(changes, named, at, prev.systemMode === 'unknown');
     changes.push(modeChange({ at, fromMode: prev.systemMode, toMode: write.mode, source: 'recalibrated' }));
   }
+  const mode = named;
   if (write.heat !== null) {
     changes.push({ at, setpoint: write.heat, source: 'recalibrated', label: recalibrateChangeLabel('heat', write.heat), mode });
   }
