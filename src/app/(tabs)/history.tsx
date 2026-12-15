@@ -10,7 +10,7 @@ import {
   reduceChangeLog,
   type ChangeLog,
 } from '@/domain/changeLog';
-import { changeCaption, changeTitle, type ChartMetric } from '@/domain/chart';
+import { changeCaption, changeStepLabel, changeTitle, type ChartMetric } from '@/domain/chart';
 import { changeKey, type HistorySpan, type SetpointChange } from '@/domain/history';
 import {
   canStepBack,
@@ -335,12 +335,23 @@ function newestAt(changes: SetpointChange[]): number | null {
 
 function ChangeRow({ change, events, thisYear }: { change: SetpointChange; events: ScheduleEvent[]; thisYear: string }) {
   const withYear = etDay(change.at).slice(0, 4) !== thisYear;
+  const step = changeStepLabel(change);
   return (
     <View testID="history-marker" style={styles.marker}>
-      <Text style={styles.markerTitle}>{changeTitle(change)}</Text>
+      <View style={styles.markerHead}>
+        <Text style={styles.markerTitle}>{changeTitle(change)}</Text>
+        {step ? <Text style={[styles.markerStep, { color: stepColor(change.step) }]}>{step}</Text> : null}
+      </View>
       <Text style={styles.body}>{changeCaption(change, events, withYear, 'list')}</Text>
     </View>
   );
+}
+
+function stepColor(step: number | null | undefined): string {
+  if (step == null || step === 0) {
+    return colors.muted;
+  }
+  return step > 0 ? colors.coral : colors.blue;
 }
 
 function ChangeLogFooter({ log, onMore, onRetry }: { log: ChangeLog; onMore: () => void; onRetry: () => void }) {
@@ -503,7 +514,9 @@ const styles = StyleSheet.create({
   empty: { backgroundColor: colors.card, borderRadius: 16, padding: 16, gap: 6 },
   emptyTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 18 },
   marker: { backgroundColor: colors.card, borderRadius: 14, padding: 12, gap: 4 },
-  markerTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 16 },
+  markerHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  markerTitle: { flex: 1, color: colors.text, fontFamily: fonts.semibold, fontSize: 16 },
+  markerStep: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20 },
   footer: { gap: 8, paddingTop: 4 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   footerError: {

@@ -1,6 +1,7 @@
 import {
   bucketLabel,
   changeCaption,
+  changeStepLabel,
   changeTitle,
   chartGeometry,
   dataSignature,
@@ -124,6 +125,7 @@ export function HistoryChart({
   const latest = samples[samples.length - 1];
   const shown = focus.kind === 'idle' ? latest : samples[focus.sample];
   const marker = focus.kind !== 'idle' && focus.marker !== null ? changes[focus.marker] : undefined;
+  const step = marker ? changeStepLabel(marker) : null;
   const crossX = focus.kind === 'idle' ? null : geometry.xs[focus.sample];
   const crossY = focus.kind === 'idle' ? null : geometry.ys[focus.sample];
   const markerX = marker && focus.kind !== 'idle' ? geometry.markers.find((item) => item.change === focus.marker)?.x : undefined;
@@ -200,6 +202,11 @@ export function HistoryChart({
           <View style={styles.detailBar} />
           <View style={styles.detailText}>
             <Text style={styles.detailTitle}>{changeTitle(marker)}</Text>
+            {step ? (
+              <Text style={[styles.detailStep, { color: marker.step != null && marker.step < 0 ? colors.blue : marker.step === 0 ? colors.muted : colors.coral }]}>
+                {step}
+              </Text>
+            ) : null}
             <Text style={styles.detailBody}>{changeCaption(marker, events, withYear, 'chart')}</Text>
           </View>
         </View>
@@ -363,6 +370,7 @@ const styles = StyleSheet.create({
   detailBar: { width: 3, borderRadius: 2, backgroundColor: colors.coral },
   detailText: { flex: 1, gap: 2 },
   detailTitle: { color: colors.text, fontFamily: fonts.semibold, fontSize: 15 },
+  detailStep: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
   detailBody: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
   hint: {
     minHeight: 56,

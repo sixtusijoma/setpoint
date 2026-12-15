@@ -4,6 +4,7 @@ import { changeLogItems, idleChangeLog, pendingPage, reduceChangeLog, type Chang
 import {
   bucketLabel,
   changeCaption,
+  changeStepLabel,
   changeTitle,
   chartGeometry,
   dataSignature,
@@ -30,6 +31,7 @@ import {
   pageLocalChanges,
   readChangePage,
   seedDemoHistory,
+  withChangeSteps,
   type HistorySample,
   type SetpointChange,
 } from '@/domain/history';
@@ -602,5 +604,56 @@ describe('demo schedule history', () => {
     expect(sleep.every((change) => change.mode === 'heat' && change.setpoint === 66)).toBe(true);
     expect(changeTitle(wake[0] ?? change(0))).toBe('Wake · Heat');
     expect(changeTitle(sleep[0] ?? change(0))).toBe('Sleep · Heat');
+  });
+});
+
+describe('setpoint direction', () => {
+  const row = (minute: number, setpoint: number | null, mode: string | null, label: string): SetpointChange => ({
+    at: new Date(Date.UTC(2026, 10, 11, 15, minute)).toISOString(),
+    setpoint,
+    source: setpoint === null ? 'set-mode' : 'manual',
+    label,
+    mode,
+    ...(setpoint === null ? { fromMode: 'heat', toMode: 'cool' } : {}),
+  });
+
+  it('steps each mode from its own previous setpoint and ignores a mode change in between', () => {
+    const all = [
+      row(0, 50, null, 'Manual · 50°'),
+      row(1, 63, 'heat', 'Manual · 63°'),
+      row(2, 64, 'heat', 'Manual · 64°'),
+      row(3, 65, 'heat', 'Manual · 65°'),
+      row(4, null, null, 'Heat to Cool'),
+      row(5, 66, 'heat', 'Manual · 66°'),
+      row(6, 67, 'heat', 'Manual · 67°'),
+      row(7, 67, 'heat', 'Manual · 67° again'),
+      row(8, 66, 'heat', 'Manual · 66° down'),
+      row(9, 65, 'heat', 'Manual · 65° down'),
+      row(10, 70, 'cool', 'Manual · 70°'),
+      row(11, 72, 'cool', 'Manual · 72°'),
+    ];
+    const labeled = withChangeSteps(all);
+    expect(labeled.map((item) => item.step ?? null)).toEqual([null, null, 1, 1, null, 1, 1, 0, -1, -1, null, 2]);
+    expect(changeStepLabel(labeled[1]!)).toBeNull();
+    expect(changeStepLabel(labeled[2]!)).toBe('↑ Up 1°');
+    expect(changeStepLabel(labeled[4]!)).toBeNull();
+    expect(changeTitle(labeled[4]!)).toBe('Heat to Cool');
+    expect(changeStepLabel(labeled[7]!)).toBe('No change');
+    expect(changeStepLabel(labeled[8]!)).toBe('↓ Down 1°');
+    expect(changeStepLabel(labeled[11]!)).toBe('↑ Up 2°');
+
+    const page = pageLocalChanges(all, null, 3);
+    expect(page.changes.map((item) => item.label)).toEqual(['Manual · 72°', 'Manual · 70°', 'Manual · 65° down']);
+    expect(page.changes.map((item) => item.step ?? null)).toEqual([2, null, -1]);
+  });
+
+  it('keeps the step for a row whose previous setpoint is outside the chart window', () => {
+    const window = historyWindow('day', '2026-11-11');
+    const before = { at: '2026-11-10T16:00:00.000Z', setpoint: 63, source: 'manual', label: 'Manual · 63°', mode: 'heat' };
+    const inside = { at: '2026-11-11T16:00:00.000Z', setpoint: 65, source: 'manual', label: 'Manual · 65°', mode: 'heat' };
+    const shown = localWindowData([], [before, inside], window);
+    expect(shown.changes.map((item) => item.label)).toEqual(['Manual · 65°']);
+    expect(shown.changes[0]?.step).toBe(2);
+    expect(changeStepLabel(shown.changes[0]!)).toBe('↑ Up 2°');
   });
 });

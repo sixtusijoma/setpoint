@@ -437,7 +437,7 @@ export async function handleHistory(request: Request, options: HandlerOptions): 
     const listed = await options.db.listChangesPage(page.before, page.limit);
     const last = listed.changes[listed.changes.length - 1];
     return json(request, options.env, {
-      changes: listed.changes.map(({ at, setpoint, source, label, fromMode, toMode, mode }) => ({
+      changes: listed.changes.map(({ at, setpoint, source, label, fromMode, toMode, mode, step }) => ({
         at,
         setpoint,
         source,
@@ -445,6 +445,7 @@ export async function handleHistory(request: Request, options: HandlerOptions): 
         fromMode: fromMode ?? null,
         toMode: toMode ?? null,
         mode: mode ?? null,
+        step: step ?? null,
       })),
       nextCursor: listed.more && last ? encodeChangeCursor({ at: last.at, id: last.id }) : null,
     });

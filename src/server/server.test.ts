@@ -39,6 +39,7 @@ const migration = [
   'supabase/migrations/20261125120000_schedule_event_mode.sql',
   'supabase/migrations/20261205120000_mode_change_history.sql',
   'supabase/migrations/20261207120000_change_entry_mode.sql',
+  'supabase/migrations/20261215120000_change_step.sql',
 ]
   .map((file) => readFileSync(path.join(process.cwd(), file), 'utf8'))
   .join('\n');
@@ -1164,7 +1165,8 @@ describe('shared server', () => {
     await db.importReads([{ at: oldImport, temperatureF: 60, humidity: 30, co2Ppm: 500 }]);
     await db.insertRead({ at: oldLive, temperatureF: 61, humidity: 31, co2Ppm: 501 });
     const pruned = await db.pruneReads();
-    expect(pruned.deleted).toBe(1);
+    // The Nov 11 overlap row is a live reading, and it is now older than the 30-day window too.
+    expect(pruned.deleted).toBe(2);
     const kept = await pg.query<{ origin: string; granularity: string }>(
       `select origin, granularity from public.meter_reads where read_at = $1`,
       [oldImport],
@@ -1665,6 +1667,73 @@ describe('shared server', () => {
     );
     const changes = JSON.parse(textOf(history)).changes as { label: string; mode: string | null }[];
     expect(changes.map((change) => change.mode)).toEqual(['heat', 'heat', 'heat', null, 'cool', 'cool']);
+  });
+
+  it('reports the step from the previous setpoint in the same mode, including across a page', async () => {
+    const env = appEnv();
+    const at = (minute: number) => new Date(wednesdayMorning.getTime() + minute * 60_000).toISOString();
+    const rows = [
+      { minute: 0, setpoint: 50, mode: null, label: 'Manual · 50°' },
+      { minute: 1, setpoint: 63, mode: 'heat', label: 'Manual · 63°' },
+      { minute: 2, setpoint: 64, mode: 'heat', label: 'Manual · 64°' },
+      { minute: 3, setpoint: 65, mode: 'heat', label: 'Manual · 65°' },
+      { minute: 5, setpoint: 66, mode: 'heat', label: 'Manual · 66°' },
+      { minute: 6, setpoint: 67, mode: 'heat', label: 'Manual · 67°' },
+      { minute: 7, setpoint: 67, mode: 'heat', label: 'Manual · 67° again' },
+      { minute: 8, setpoint: 66, mode: 'heat', label: 'Manual · 66° down' },
+      { minute: 9, setpoint: 65, mode: 'heat', label: 'Manual · 65° down' },
+      { minute: 10, setpoint: 70, mode: 'cool', label: 'Manual · 70°' },
+      { minute: 11, setpoint: 68, mode: 'cool', label: 'Manual · 68°' },
+    ];
+    for (const row of rows) {
+      await db.insertChange({
+        at: at(row.minute),
+        setpoint: row.setpoint,
+        source: 'manual',
+        label: row.label,
+        mode: row.mode,
+      });
+    }
+    await db.insertChange({
+      at: at(4),
+      setpoint: null,
+      source: 'set-mode',
+      label: 'Heat to Cool',
+      fromMode: 'heat',
+      toMode: 'cool',
+    });
+
+    const page = await handleHistory(
+      new Request('http://local/history?view=changes&limit=3', { headers: appHeaders() }),
+      { db, env },
+    );
+    const listed = (await page.json()) as { changes: { label: string; step: number | null }[] };
+    expect(listed.changes.map((change) => ({ label: change.label, step: change.step }))).toEqual([
+      { label: 'Manual · 68°', step: -2 },
+      { label: 'Manual · 70°', step: null },
+      { label: 'Manual · 65° down', step: -1 },
+    ]);
+
+    const history = await handleMcp(
+      db,
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'room_history', arguments: { span: 'day' } } },
+      { now: () => new Date(wednesdayMorning.getTime() + 12 * 60_000) },
+    );
+    const changes = JSON.parse(textOf(history)).changes as { label: string; step: number | null }[];
+    expect(changes.map((change) => ({ label: change.label, step: change.step }))).toEqual([
+      { label: 'Manual · 50°', step: null },
+      { label: 'Manual · 63°', step: null },
+      { label: 'Manual · 64°', step: 1 },
+      { label: 'Manual · 65°', step: 1 },
+      { label: 'Heat to Cool', step: null },
+      { label: 'Manual · 66°', step: 1 },
+      { label: 'Manual · 67°', step: 1 },
+      { label: 'Manual · 67° again', step: 0 },
+      { label: 'Manual · 66° down', step: -1 },
+      { label: 'Manual · 65° down', step: -1 },
+      { label: 'Manual · 70°', step: null },
+      { label: 'Manual · 68°', step: -2 },
+    ]);
   });
 
   it('backfills a temperature row from an earlier mode change and leaves the rest empty', async () => {

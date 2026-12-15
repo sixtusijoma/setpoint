@@ -303,6 +303,17 @@ function scheduleEventFor(change: SetpointChange, events: ScheduleEvent[]): Sche
   return best?.event ?? null;
 }
 
+export function changeStepLabel(change: SetpointChange): string | null {
+  if (change.setpoint === null || change.step == null || !Number.isFinite(change.step)) {
+    return null;
+  }
+  if (change.step === 0) {
+    return 'No change';
+  }
+  const degrees = `${Math.abs(change.step)}°`;
+  return change.step > 0 ? `↑ Up ${degrees}` : `↓ Down ${degrees}`;
+}
+
 export function changeTitle(change: SetpointChange): string {
   if (change.setpoint !== null && (change.mode === 'heat' || change.mode === 'off' || change.mode === 'cool')) {
     return `${change.label} · ${modeLabel(change.mode)}`;

@@ -18,6 +18,8 @@ export type SetpointChange = {
   fromMode?: string | null;
   toMode?: string | null;
   mode?: string | null;
+  // Degrees from the previous setpoint in this mode. Null when this row is the first.
+  step?: number | null;
 };
 
 export function entryMode(mode: SystemMode): KnownMode | null {
@@ -214,13 +216,35 @@ export function readChangePage(payload: { changes?: unknown; nextCursor?: unknow
   };
 }
 
+// Step is the difference from the previous temperature in the same mode, in stored order.
+// A mode change is not a temperature, so it does not start or break a mode's sequence.
+export function withChangeSteps(changes: SetpointChange[]): SetpointChange[] {
+  const ordered = changes
+    .map((change, index) => ({ change, index }))
+    .sort((left, right) => Date.parse(left.change.at) - Date.parse(right.change.at) || left.index - right.index);
+  const previous = new Map<string, number>();
+  return ordered.map(({ change }) => {
+    if (change.setpoint === null) {
+      return change;
+    }
+    const key = change.mode ?? '';
+    const prior = previous.get(key);
+    previous.set(key, change.setpoint);
+    if (prior === undefined) {
+      return change.step == null ? change : { ...change, step: null };
+    }
+    const step = change.setpoint - prior;
+    return change.step === step ? change : { ...change, step };
+  });
+}
+
 export function pageLocalChanges(changes: SetpointChange[], cursor: string | null, limit: number): ChangePage {
   const offset = cursor === null ? 0 : Number(cursor);
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new Error('That page cursor is not valid. Start again from the newest change.');
   }
   const size = Math.max(1, Math.floor(limit));
-  const ordered = newestFirst(changes);
+  const ordered = newestFirst(withChangeSteps(changes));
   const page = ordered.slice(offset, offset + size);
   const next = offset + page.length;
   return { changes: page, nextCursor: next < ordered.length ? String(next) : null };

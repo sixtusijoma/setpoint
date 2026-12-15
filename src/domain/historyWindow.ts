@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import {
   aggregateSamples,
   bucketSecondsForRange,
+  withChangeSteps,
   withinRange,
   type HistorySample,
   type HistorySpan,
@@ -107,7 +108,7 @@ export function localWindowData(
   }, null);
   return {
     samples: aggregateSamples(withinRange(history, window.since, window.until), window.bucketSeconds),
-    changes: withinRange(changes, window.since, window.until),
+    changes: withinRange(withChangeSteps(changes), window.since, window.until),
     bucketSeconds: window.bucketSeconds,
     firstAt: first === null ? null : new Date(first).toISOString(),
   };
