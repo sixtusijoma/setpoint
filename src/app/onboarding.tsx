@@ -153,7 +153,7 @@ export default function OnboardingScreen() {
       {step === 'calibrate' ? (
         <View style={styles.block}>
           <Text style={styles.kicker}>Once</Text>
-          <Text style={styles.title}>What's on the display?</Text>
+          <Text style={styles.title}>{"What's on the display?"}</Text>
           <Text style={styles.body}>
             Read the thermostat. Saving stores this number for both Heat and Cool and does not press any buttons. The
             mode stays unknown until you say which one is showing.
