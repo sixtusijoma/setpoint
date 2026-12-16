@@ -66,9 +66,7 @@ export default function HomeScreen() {
   const lastPull = useRef(0);
   const scroller = useRef<{ getScrollableNode?: () => EventTarget | null } | null>(null);
   const refreshRef = useRef(app.refreshClimate);
-  useEffect(() => {
-    refreshRef.current = app.refreshClimate;
-  }, [app.refreshClimate]);
+  refreshRef.current = app.refreshClimate;
 
   function finishPull(pageY: number) {
     if (pullStart.current === null) {

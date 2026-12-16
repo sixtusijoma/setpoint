@@ -1,4 +1,3 @@
-import { AndroidImportance } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
@@ -21,7 +20,7 @@ export async function syncReminders(events: ScheduleEvent[], now: Date): Promise
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync('setpoint', {
       name: 'Schedules',
-      importance: AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.DEFAULT,
     });
   }
   const upcoming = upcomingOccurrences(events, now, 14).slice(0, 60);

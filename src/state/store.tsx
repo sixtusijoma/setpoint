@@ -439,9 +439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 250);
   }, [commit, noteAuth, noteTransportFailure, noteTransportSuccess, sessionAuth]);
 
-  useEffect(() => {
-    pushSharedRef.current = pushShared;
-  }, [pushShared]);
+  pushSharedRef.current = pushShared;
 
   const commitShared = useCallback(
     (recipe: (prev: Persisted) => Persisted) => {
@@ -606,9 +604,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [commit, noteTransportFailure, noteTransportSuccess, sessionAuth]);
 
-  useEffect(() => {
-    pullSharedRef.current = pullShared;
-  }, [pullShared]);
+  pullSharedRef.current = pullShared;
 
   const pressRole = useCallback(
     async (direction: 'up' | 'down', signal: AbortSignal) => {
@@ -668,14 +664,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
-  const runTargetRef = useRef<
-    (target: number, source: CommandSource, options?: { wakeFirst?: boolean }) => Promise<CommandResult>
-  >(async () => ({
-    status: 'refused',
-    stoppedAt: 0,
-    wanted: 0,
-  }));
-
   const finishResume = useCallback(async () => {
     const at = new Date().toISOString();
     commitShared((prev) =>
@@ -693,6 +681,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       await runTargetRef.current(target.targetF, { kind: 'resume' });
     }
   }, [commitShared]);
+
+  const runTargetRef = useRef<
+    (target: number, source: CommandSource, options?: { wakeFirst?: boolean }) => Promise<CommandResult>
+  >(async () => ({
+    status: 'refused',
+    stoppedAt: 0,
+    wanted: 0,
+  }));
 
   const clearDebounceTimer = useCallback(() => {
     if (debounceTimer.current) {
@@ -1186,9 +1182,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     runOnServerRef.current = runOnServer;
   }, [runOnServer]);
 
-  useEffect(() => {
-    runTargetRef.current = runTarget;
-  }, [runTarget]);
+  runTargetRef.current = runTarget;
 
   const tick = useCallback(
     async (now: Date) => {
@@ -1326,9 +1320,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [commit, commitShared, pullShared, runTarget, showMessage],
   );
 
-  useEffect(() => {
-    tickImpl.current = tick;
-  }, [tick]);
+  tickImpl.current = tick;
 
   useEffect(() => {
     if (connection.status !== 'flaky') {
@@ -1361,6 +1353,84 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     };
   }, [applyConnection, connection]);
+
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    void tickImpl.current(new Date());
+    void refreshRef.current();
+    const timer = setInterval(() => {
+      void tickImpl.current(new Date());
+    }, 5000);
+    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+    const pause = () => {
+      if (resumeTimer) {
+        clearTimeout(resumeTimer);
+        resumeTimer = null;
+      }
+      const event = lifecycleEventForAppState(lifecycleRef.current, 'background');
+      if (!event) {
+        return;
+      }
+      lifecycleRef.current = reduceLifecycle(lifecycleRef.current, event);
+      if (isRunning(sessionRef.current) || isModeRunning(modeSessionRef.current) || queuedTargetRef.current !== null || queuedModeRef.current !== null) {
+        interruptRef.current = true;
+        lifecycleRef.current = reduceLifecycle(lifecycleRef.current, 'press-interrupted');
+      }
+    };
+    const resume = () => {
+      if (lifecycleEventForAppState(lifecycleRef.current, 'active') !== 'foreground') {
+        return;
+      }
+      lifecycleRef.current = reduceLifecycle(lifecycleRef.current, 'foreground');
+      commit((prev) => (prev.schedulePhase === 'armed' ? prev : { ...prev, schedulePhase: 'armed' }));
+      if (resumeTimer) {
+        clearTimeout(resumeTimer);
+      }
+      resumeTimer = setTimeout(() => {
+        resumeTimer = null;
+        void (async () => {
+          await tickImpl.current(new Date());
+          await refreshRef.current();
+          applyConnection({ type: 'foreground', at: Date.now() });
+        })();
+      }, FOREGROUND_REFRESH_MS);
+    };
+    const onAppState = (status: AppStateStatus) => {
+      const event = lifecycleEventForAppState(lifecycleRef.current, status);
+      if (event === 'foreground') {
+        resume();
+        return;
+      }
+      if (event === 'background') {
+        pause();
+      }
+    };
+    const subscription = AppState.addEventListener('change', onAppState);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        resume();
+        return;
+      }
+      if (document.visibilityState === 'hidden') {
+        pause();
+      }
+    };
+    if (Platform.OS === 'web') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(timer);
+      if (resumeTimer) {
+        clearTimeout(resumeTimer);
+      }
+      subscription.remove();
+      if (Platform.OS === 'web') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
+  }, [applyConnection, commit, ready]);
 
   useEffect(() => {
     return watchNotificationOpen(() => {
@@ -1561,88 +1631,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [applyConnection, applyRefresh, commit, noteTransportFailure, noteTransportSuccess, sessionAuth]);
 
-  const refreshRef = useRef<(source?: 'user' | 'background') => Promise<void>>(async () => undefined);
-  useEffect(() => {
-    refreshRef.current = refreshClimate;
-  }, [refreshClimate]);
-
-  useEffect(() => {
-    if (!ready) {
-      return;
-    }
-    void tickImpl.current(new Date());
-    void refreshRef.current();
-    const timer = setInterval(() => {
-      void tickImpl.current(new Date());
-    }, 5000);
-    let resumeTimer: ReturnType<typeof setTimeout> | null = null;
-    const pause = () => {
-      if (resumeTimer) {
-        clearTimeout(resumeTimer);
-        resumeTimer = null;
-      }
-      const event = lifecycleEventForAppState(lifecycleRef.current, 'background');
-      if (!event) {
-        return;
-      }
-      lifecycleRef.current = reduceLifecycle(lifecycleRef.current, event);
-      if (isRunning(sessionRef.current) || isModeRunning(modeSessionRef.current) || queuedTargetRef.current !== null || queuedModeRef.current !== null) {
-        interruptRef.current = true;
-        lifecycleRef.current = reduceLifecycle(lifecycleRef.current, 'press-interrupted');
-      }
-    };
-    const resume = () => {
-      if (lifecycleEventForAppState(lifecycleRef.current, 'active') !== 'foreground') {
-        return;
-      }
-      lifecycleRef.current = reduceLifecycle(lifecycleRef.current, 'foreground');
-      commit((prev) => (prev.schedulePhase === 'armed' ? prev : { ...prev, schedulePhase: 'armed' }));
-      if (resumeTimer) {
-        clearTimeout(resumeTimer);
-      }
-      resumeTimer = setTimeout(() => {
-        resumeTimer = null;
-        void (async () => {
-          await tickImpl.current(new Date());
-          await refreshRef.current();
-          applyConnection({ type: 'foreground', at: Date.now() });
-        })();
-      }, FOREGROUND_REFRESH_MS);
-    };
-    const onAppState = (status: AppStateStatus) => {
-      const event = lifecycleEventForAppState(lifecycleRef.current, status);
-      if (event === 'foreground') {
-        resume();
-        return;
-      }
-      if (event === 'background') {
-        pause();
-      }
-    };
-    const subscription = AppState.addEventListener('change', onAppState);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        resume();
-        return;
-      }
-      if (document.visibilityState === 'hidden') {
-        pause();
-      }
-    };
-    if (Platform.OS === 'web') {
-      document.addEventListener('visibilitychange', onVisible);
-    }
-    return () => {
-      clearInterval(timer);
-      if (resumeTimer) {
-        clearTimeout(resumeTimer);
-      }
-      subscription.remove();
-      if (Platform.OS === 'web') {
-        document.removeEventListener('visibilitychange', onVisible);
-      }
-    };
-  }, [applyConnection, commit, ready]);
+  const refreshRef = useRef(refreshClimate);
+  refreshRef.current = refreshClimate;
 
   const pressMode = useCallback(async (signal: AbortSignal) => {
     const snapshot = stateRef.current;
