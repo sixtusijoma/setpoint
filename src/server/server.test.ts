@@ -871,6 +871,7 @@ describe('shared server', () => {
       'skip_wake',
       'run_schedule_now',
       'set_mode',
+      'set_mode_step',
       'recalibrate_mode',
       'recalibrate',
       'status',
@@ -1796,6 +1797,51 @@ describe('shared server', () => {
     await expect(
       pg.exec(`insert into public.setpoint_changes (setpoint, source, label, from_mode, to_mode, mode) values (null, 'set-mode', 'Heat to Off', 'heat', 'off', 'heat')`),
     ).rejects.toThrow(/setpoint_changes_shape_check/);
+  });
+
+  it('sets the mode step, keeps the other settings, and reports it from status', async () => {
+    const call = (step: unknown) =>
+      handleMcp(db, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'set_mode_step', arguments: { step } },
+      });
+    const stored = async () => {
+      const rows = await pg.query<{ settings: unknown }>('select settings from public.shared_state where id = 1');
+      const value = rows.rows[0]?.settings;
+      return (typeof value === 'string' ? JSON.parse(value) : value) as {
+        step: number;
+        delayMs: number;
+        minF: number;
+        maxF: number;
+        pressCap: number;
+        wakeFirst: boolean;
+        modeStep: number;
+      };
+    };
+
+    const listed = await handleMcp(db, { jsonrpc: '2.0', id: 9, method: 'tools/list' });
+    const tools = (listed.result as { tools: { name: string; description: string; inputSchema: { properties: { step?: { enum?: number[] } } } }[] }).tools;
+    expect(tools.find((item) => item.name === 'set_mode_step')?.inputSchema.properties.step?.enum).toEqual([1, 2]);
+    expect(tools.find((item) => item.name === 'status')?.description).toContain('mode step');
+
+    const one = await call(1);
+    expect(JSON.parse(textOf(one))).toEqual({ modeStep: 1 });
+    expect(await stored()).toEqual({ ...settings, modeStep: 1 });
+    const status = JSON.parse(
+      textOf(await handleMcp(db, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'status', arguments: {} } })),
+    ) as { modeStep: number };
+    expect(status.modeStep).toBe(1);
+
+    const two = await call(2);
+    expect(JSON.parse(textOf(two))).toEqual({ modeStep: 2 });
+    expect(await stored()).toEqual(settings);
+
+    const bad = await call(3);
+    expect(bad.result).toMatchObject({ isError: true });
+    expect(textOf(bad)).toContain('1 or 2');
+    expect((await stored()).modeStep).toBe(2);
   });
 
   it('reads bot batteries once and reports a low battery', async () => {

@@ -114,6 +114,16 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: 'set_mode_step',
+    description:
+      'Set how many modes one Mode bot press moves. Pass 1 to move to the next mode, or 2 to skip one. The phone uses this same setting.',
+    inputSchema: {
+      type: 'object',
+      properties: { step: { type: 'number', enum: [1, 2] } },
+      required: ['step'],
+    },
+  },
+  {
     name: 'recalibrate_mode',
     description: 'Set the tracked thermostat mode to what it is actually in right now. Presses nothing.',
     inputSchema: {
@@ -142,7 +152,7 @@ export const MCP_TOOLS = [
   {
     name: 'status',
     description:
-      'Show the shared app mode, thermostat system mode, Heat and Cool setpoints, bot batteries, hold, and press lock.',
+      'Show the shared app mode, thermostat system mode, mode step (how many modes one Mode bot press moves), Heat and Cool setpoints, bot batteries, hold, and press lock.',
     inputSchema: { type: 'object', properties: {} },
   },
 ] as const;
@@ -229,6 +239,7 @@ async function callTool(db: SetpointDb, name: string | undefined, args: Record<s
       lowBattery: lowBatteries(batteries ?? { up: null, down: null, mode: null }).map((item) => item.slot),
       schedule: state.events.map((event) => ({ id: event.id, label: event.label, enabled: event.enabled })),
       disabledEvents: state.events.filter((event) => !event.enabled).map((event) => event.id),
+      modeStep: state.settings.modeStep,
     });
   }
   if (name === 'show_schedule') {
@@ -323,6 +334,16 @@ async function callTool(db: SetpointDb, name: string | undefined, args: Record<s
       }),
     });
     return JSON.stringify(result);
+  }
+  if (name === 'set_mode_step') {
+    const step = args.step === 1 || args.step === 2 ? args.step : null;
+    if (step === null) {
+      throw new Error('Step must be 1 or 2.');
+    }
+    const state = await db.readState();
+    await db.patchState(state.version, { settings: { ...state.settings, modeStep: step } });
+    const saved = await db.readState();
+    return JSON.stringify({ modeStep: saved.settings.modeStep });
   }
   if (name === 'set_to' || name === 'nudge') {
     await waitForActiveCommandLease(
