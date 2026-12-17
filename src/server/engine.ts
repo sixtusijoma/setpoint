@@ -245,6 +245,7 @@ export async function runSchedulerTick(
     return { apply: null, note: null, notifyCheck: false };
   }
   const owner = input.owner ?? 'scheduler';
+  const timingSleep = input.timing?.sleep;
   const outcome = await runDueSchedule({
     now: at,
     events: state.events,
@@ -259,6 +260,11 @@ export async function runSchedulerTick(
     retryFailed: state.schedulePhase === 'armed',
     step: state.settings.step,
     schedulePhase: state.schedulePhase,
+    sleep: timingSleep
+      ? async (ms) => {
+          await timingSleep(ms, () => false);
+        }
+      : undefined,
     pressMode: (target) => pressScheduledMode(db, { target, owner, now, timing: input.timing, press: input.pressMode }),
     execute: async (target) => {
       const result = await executeSharedPress(db, {

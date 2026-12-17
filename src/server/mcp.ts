@@ -465,10 +465,16 @@ async function runNowTool(
     throw new Error('That event has no occurrence to mark.');
   }
   const previous = active.status === 'active' ? active.degrees : undefined;
+  const timingSleep = pressTiming?.sleep;
   const result = await performScheduleApply({
     mode: event.mode ?? null,
     targetF: event.targetF,
     climate: { systemMode: state.systemMode, heatSetpoint: state.heatSetpoint, coolSetpoint: state.coolSetpoint },
+    sleep: timingSleep
+      ? async (ms) => {
+          await timingSleep(ms, () => false);
+        }
+      : undefined,
     pressMode: async (target) => {
       const pressed = await executeModePress(db, {
         target,
