@@ -3,6 +3,7 @@ import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MODE_PRESS_SPACING_MS } from '../domain/modePress';
 import { PRESS_SPACING_MS, PressOutcomeError } from '../domain/pressSession';
 import { SWITCHBOT_TIMEOUT_MS } from '../devices/switchbot';
 import { hashAppKey, type ServerEnv } from './env';
@@ -2205,12 +2206,14 @@ describe('shared server', () => {
     it('skips the mode press when the thermostat is already in that mode, then sets the temperature', async () => {
       const sim = simulatedDevice({ mode: 'heat', heat: 70, cool: 74, step: 2 });
       await arm([{ id: 'morning', label: 'Morning', hour: 8, minute: 0, targetF: 72, days: [3], enabled: true, mode: 'heat' }]);
+      const gapStart = gaps.length;
       const outcome = await runSchedulerTick(db, {
         now: () => eightThirty,
         timing: fast,
         pressMode: sim.pressMode,
         press: sim.press,
       });
+      expect(gaps.slice(gapStart)).toEqual([PRESS_SPACING_MS.up]);
       expect(outcome).toMatchObject({ apply: 'Morning', notifyCheck: false });
       expect(sim.device.modePresses).toBe(0);
       expect(sim.device.tempPresses).toEqual(['up', 'up']);
@@ -2230,12 +2233,25 @@ describe('shared server', () => {
     it('switches mode before setting that mode setpoint', async () => {
       const sim = simulatedDevice({ mode: 'heat', heat: 70, cool: 74, step: 2 });
       await arm([{ id: 'evening', label: 'Evening', hour: 8, minute: 0, targetF: 76, days: [3], enabled: true, mode: 'cool' }]);
+      const steps: string[] = [];
       const outcome = await runSchedulerTick(db, {
         now: () => eightThirty,
-        timing: fast,
-        pressMode: sim.pressMode,
-        press: sim.press,
+        timing: {
+          sleep: async (ms) => {
+            steps.push(`sleep ${ms}`);
+            return false;
+          },
+        },
+        pressMode: async () => {
+          steps.push('mode');
+          await sim.pressMode();
+        },
+        press: async (direction) => {
+          steps.push(direction);
+          await sim.press(direction);
+        },
       });
+      expect(steps).toEqual(['mode', `sleep ${MODE_PRESS_SPACING_MS}`, 'up', `sleep ${PRESS_SPACING_MS.up}`, 'up']);
       expect(outcome.notifyCheck).toBe(false);
       expect(sim.device.modePresses).toBe(1);
       expect(sim.device.tempPresses).toEqual(['up', 'up']);
@@ -2472,6 +2488,34 @@ describe('shared server', () => {
       expect(body.step).toBe('mode');
       expect(presses).toEqual(['mode']);
       expect((await db.readState()).systemMode).toBe('cool');
+
+      await db.patchState(null, { systemMode: 'heat', coolSetpoint: 71, records: [], virtualSetpoint: 70 });
+      const steps: string[] = [];
+      const changed = await handleMcp(db, {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'run_schedule_now', arguments: { eventId: 'default-wake' } },
+      }, {
+        now: () => wednesdayMorning,
+        armMs: 0,
+        timing: {
+          sleep: async (ms) => {
+            steps.push(`sleep ${ms}`);
+            return false;
+          },
+        },
+        press: async (direction) => {
+          steps.push(direction);
+        },
+        pressMode: async () => {
+          steps.push('mode');
+        },
+      });
+      const changedBody = JSON.parse(textOf(changed)) as { status: string; step: string };
+      expect(changedBody.status).toBe('done');
+      expect(changedBody.step).toBe('temperature');
+      expect(steps).toEqual(['mode', `sleep ${MODE_PRESS_SPACING_MS}`, 'down']);
 
       await db.patchState(null, { systemMode: 'heat', records: [], virtualSetpoint: 70 });
       const lost = await handleMcp(db, {

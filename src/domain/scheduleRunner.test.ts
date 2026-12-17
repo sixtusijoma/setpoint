@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MODE_PRESS_SPACING_MS } from '@/domain/modePress';
 import type { ScheduleClimate } from '@/domain/scheduleApply';
 import { runDueSchedule } from '@/domain/scheduleRunner';
 import { defaultEvents, nextOccurrence, type RunRecord, type ScheduleEvent } from '@/domain/schedule';
@@ -28,6 +29,11 @@ const noMode = async () => {
 };
 
 describe('runDueSchedule', () => {
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
   it('applies only the latest target and does not press when already there', async () => {
     const calls: number[] = [];
     const already = await runDueSchedule({
@@ -132,10 +138,11 @@ describe('runDueSchedule', () => {
   });
 
   it('switches mode before temperature and skips the mode press when already there', async () => {
+    vi.useFakeTimers();
     const wake: ScheduleEvent = { ...defaultEvents()[1], mode: 'cool', targetF: 74 };
     const modes: string[] = [];
     const temps: number[] = [];
-    const switched = await runDueSchedule({
+    const switchedPromise = runDueSchedule({
       now: at(8, 0),
       events: [wake],
       records: [],
@@ -152,6 +159,13 @@ describe('runDueSchedule', () => {
         return { status: 'done', stoppedAt: target, wanted: target };
       },
     });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(modes).toEqual(['cool']);
+    expect(temps).toEqual([]);
+    await vi.advanceTimersByTimeAsync(MODE_PRESS_SPACING_MS - 1);
+    expect(temps).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    const switched = await switchedPromise;
     expect(modes).toEqual(['cool']);
     expect(temps).toEqual([74]);
     expect(switched.records.find((record) => record.label === 'Wake')?.message).toContain('Cool');

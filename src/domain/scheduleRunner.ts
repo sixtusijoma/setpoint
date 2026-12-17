@@ -33,6 +33,7 @@ export async function runDueSchedule(input: {
   schedulePhase?: SchedulePhase;
   pressMode: (target: KnownMode) => Promise<ModePressReport>;
   execute: (target: number) => Promise<{ status: ScheduleExecuteStatus; stoppedAt: number; wanted: number; reason?: string }>;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<{
   records: RunRecord[];
   hold: HoldState;
@@ -69,6 +70,7 @@ export async function runDueSchedule(input: {
     targetF: apply.targetF,
     climate: input.climate,
     pressMode: input.pressMode,
+    sleep: input.sleep,
     pressTemperature: async (target) => {
       const pressed = await input.execute(target);
       return {

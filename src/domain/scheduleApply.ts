@@ -1,5 +1,5 @@
+import { MODE_PRESS_SPACING_MS, type ModeStatus } from './modePress';
 import { refusalFor, resolveActive, UNKNOWN_MODE_REASON, unsetReason } from './modeSetpoint';
-import type { ModeStatus } from './modePress';
 import { modeLabel, type KnownMode, type SystemMode } from './systemMode';
 
 export type ScheduleExecuteStatus = 'done' | 'cancelled' | 'failed' | 'refused' | 'ambiguous' | 'busy' | 'already';
@@ -221,12 +221,19 @@ export function reduceScheduleApply(state: ScheduleApplyState, event: ScheduleAp
   });
 }
 
+function waitForModeSettle(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 export async function performScheduleApply(input: {
   mode: KnownMode | null;
   targetF: number;
   climate: ScheduleClimate;
   pressMode: (target: KnownMode) => Promise<ModePressReport>;
   pressTemperature: (targetF: number) => Promise<TemperaturePressReport>;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<ScheduleApplyResult> {
   let state = reduceScheduleApply(idleScheduleApply(), {
     type: 'start',
@@ -237,6 +244,10 @@ export async function performScheduleApply(input: {
   if (state.phase === 'switch-mode') {
     const report = await input.pressMode(state.target);
     state = reduceScheduleApply(state, { type: 'mode-result', ...report });
+  }
+  // The mode press reports success before the thermostat has finished moving.
+  if (state.phase === 'set-temperature' && state.modeNote.kind === 'switched') {
+    await (input.sleep ?? waitForModeSettle)(MODE_PRESS_SPACING_MS);
   }
   if (state.phase === 'set-temperature') {
     const report = await input.pressTemperature(state.targetF);

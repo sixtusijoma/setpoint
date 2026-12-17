@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MODE_PRESS_SPACING_MS } from '@/domain/modePress';
 import {
   alreadyCopy,
   ambiguousCopy,
@@ -137,9 +138,15 @@ describe('reduceScheduleApply', () => {
 });
 
 describe('performScheduleApply', () => {
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
   it('presses mode and then temperature, and skips a press the state does not ask for', async () => {
+    vi.useFakeTimers();
     const order: string[] = [];
-    const switched = await performScheduleApply({
+    const switchedPromise = performScheduleApply({
       mode: 'cool',
       targetF: 72,
       climate: heat,
@@ -152,6 +159,8 @@ describe('performScheduleApply', () => {
         return { status: 'done', stoppedAt: targetF, wanted: targetF };
       },
     });
+    await vi.advanceTimersByTimeAsync(MODE_PRESS_SPACING_MS);
+    const switched = await switchedPromise;
     expect(order).toEqual(['cool', '72']);
     expect(switched.step).toBe('temperature');
     expect(switched.modeNote).toEqual({ kind: 'switched', mode: 'cool' });
@@ -226,6 +235,170 @@ describe('performScheduleApply', () => {
     });
     expect(temps).toEqual([72]);
     expect(result.modeNote).toEqual({ kind: 'already', mode: 'cool' });
+  });
+
+  it('waits out the mode-press gap after the mode press returns and before the first temperature press', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const apply = performScheduleApply({
+      mode: 'cool',
+      targetF: 72,
+      climate: heat,
+      pressMode: async (mode) => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 400);
+        });
+        order.push(mode);
+        return { status: 'done', reached: mode };
+      },
+      pressTemperature: async (targetF) => {
+        order.push(String(targetF));
+        return { status: 'done', stoppedAt: targetF, wanted: targetF };
+      },
+    });
+    await vi.advanceTimersByTimeAsync(399);
+    expect(order).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(order).toEqual(['cool']);
+    await vi.advanceTimersByTimeAsync(MODE_PRESS_SPACING_MS - 1);
+    expect(order).toEqual(['cool']);
+    await vi.advanceTimersByTimeAsync(1);
+    const result = await apply;
+    expect(order).toEqual(['cool', '72']);
+    expect(result).toMatchObject({ status: 'done', step: 'temperature', modeNote: { kind: 'switched', mode: 'cool' } });
+  });
+
+  it('does not add the settle gap when no mode press was sent or no temperature press follows', async () => {
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const alreadyInMode = performScheduleApply({
+      mode: 'heat',
+      targetF: 68,
+      climate: heat,
+      pressMode: async () => {
+        order.push('mode');
+        return { status: 'done', reached: 'heat' };
+      },
+      pressTemperature: async (targetF) => {
+        order.push(String(targetF));
+        return { status: 'done', stoppedAt: targetF, wanted: targetF };
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(['68']);
+    await alreadyInMode;
+
+    order.length = 0;
+    const noMode = performScheduleApply({
+      mode: null,
+      targetF: 72,
+      climate: heat,
+      pressMode: async () => {
+        order.push('mode');
+        return { status: 'done', reached: 'heat' };
+      },
+      pressTemperature: async (targetF) => {
+        order.push(String(targetF));
+        return { status: 'done', stoppedAt: targetF, wanted: targetF };
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual(['72']);
+    await noMode;
+
+    order.length = 0;
+    let alreadyReportSettled = false;
+    const alreadyReport = performScheduleApply({
+      mode: 'cool',
+      targetF: 72,
+      climate: heat,
+      pressMode: async () => ({ status: 'already', reached: 'cool' }),
+      pressTemperature: async (targetF) => {
+        order.push(String(targetF));
+        return { status: 'done', stoppedAt: targetF, wanted: targetF };
+      },
+    }).then((result) => {
+      alreadyReportSettled = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(alreadyReportSettled).toBe(true);
+    expect(order).toEqual(['72']);
+    await alreadyReport;
+
+    order.length = 0;
+    let offSettled = false;
+    const offRun = performScheduleApply({
+      mode: 'off',
+      targetF: 70,
+      climate: heat,
+      pressMode: async (mode) => {
+        order.push(mode);
+        return { status: 'done', reached: mode };
+      },
+      pressTemperature: async () => {
+        order.push('temp');
+        return { status: 'done', stoppedAt: 70, wanted: 70 };
+      },
+    }).then((result) => {
+      offSettled = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(offSettled).toBe(true);
+    expect(order).toEqual(['off']);
+    expect((await offRun).step).toBe('mode');
+
+    order.length = 0;
+    let matchedSettled = false;
+    const matched = performScheduleApply({
+      mode: 'cool',
+      targetF: 74,
+      climate: heat,
+      pressMode: async (mode) => {
+        order.push(mode);
+        return { status: 'done', reached: mode };
+      },
+      pressTemperature: async () => {
+        order.push('temp');
+        return { status: 'done', stoppedAt: 74, wanted: 74 };
+      },
+    }).then((result) => {
+      matchedSettled = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matchedSettled).toBe(true);
+    expect(order).toEqual(['cool']);
+    expect((await matched).step).toBe('mode');
+  });
+
+  it('does not press a temperature after a failed, cancelled, or ambiguous mode press', async () => {
+    vi.useFakeTimers();
+    for (const status of ['failed', 'cancelled', 'ambiguous'] as const) {
+      let temperatures = 0;
+      let settled = false;
+      const pending = performScheduleApply({
+        mode: 'cool',
+        targetF: 72,
+        climate: heat,
+        pressMode: async () => ({ status, reached: 'heat', reason: status }),
+        pressTemperature: async (targetF) => {
+          temperatures += 1;
+          return { status: 'done', stoppedAt: targetF, wanted: targetF };
+        },
+      }).then((result) => {
+        settled = true;
+        return result;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      expect(temperatures).toBe(0);
+      const result = await pending;
+      expect(result.status).toBe(status);
+      expect(result.step).toBe('mode');
+      expect(result.notifyCheck).toBe(status === 'ambiguous');
+    }
   });
 });
 
