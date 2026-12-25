@@ -574,6 +574,86 @@ describe('shared server', () => {
       expect((result.result as { isError?: boolean }).isError).toBe(true);
       expect(textOf(result)).toContain('disabled');
     });
+
+    it('re-points a hold when its event is disabled and does not press after that occurrence time', async () => {
+      const sleepAt = new Date('2026-11-12T03:00:00.000Z');
+      const beforeSleep = new Date('2026-11-12T02:50:00.000Z');
+      const afterSleep = new Date('2026-11-12T03:05:00.000Z');
+      await db.patchState(null, {
+        systemMode: 'cool',
+        heatSetpoint: 68,
+        coolSetpoint: 68,
+        virtualSetpoint: 68,
+        hold: { kind: 'until-event', eventId: 'default-sleep', label: 'Sleep', occurrenceAt: sleepAt.toISOString() },
+        catchupFrom: '2026-11-11T16:00:00.000Z',
+      });
+      const disabled = await handleMcp(db, {
+        jsonrpc: '2.0',
+        id: 91,
+        method: 'tools/call',
+        params: { name: 'edit_schedule', arguments: { eventId: 'default-sleep', enabled: false } },
+      }, { now: () => beforeSleep, armMs: 0, timing: fast });
+      expect(JSON.parse(textOf(disabled)).events.find((event: { id: string }) => event.id === 'default-sleep')).toMatchObject({
+        enabled: false,
+      });
+      const held = await db.readState();
+      expect(held.hold).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
+      const presses: string[] = [];
+      const outcome = await runSchedulerTick(db, {
+        now: () => afterSleep,
+        timing: fast,
+        pressMode: noModePress,
+        press: async (direction) => {
+          presses.push(direction);
+        },
+      });
+      expect(presses).toEqual([]);
+      expect(outcome.apply).toBeNull();
+      const state = await db.readState();
+      expect(state.coolSetpoint).toBe(68);
+      expect(state.hold).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
+      expect(state.records.some((record) => record.eventId === 'default-sleep')).toBe(false);
+    });
+
+    it('re-points a hold when skip_wake skips the occurrence it waits for', async () => {
+      const wakeAt = new Date('2026-11-11T12:00:00.000Z');
+      await db.patchState(null, {
+        virtualSetpoint: 68,
+        hold: { kind: 'until-event', eventId: 'default-wake', label: 'Wake', occurrenceAt: wakeAt.toISOString() },
+        catchupFrom: '2026-11-11T04:00:00.000Z',
+      });
+      const skipped = await call('skip_wake', { eventId: 'default-wake', date: '2026-11-11' });
+      expect(textOf(skipped)).toContain('default-wake');
+      expect((await db.readState()).hold).toMatchObject({ kind: 'until-event', eventId: 'default-sleep' });
+    });
+
+    it('still applies an enabled event when its hold expires', async () => {
+      const sleepAt = new Date('2026-11-12T03:00:00.000Z');
+      const afterSleep = new Date('2026-11-12T03:05:00.000Z');
+      await db.patchState(null, {
+        systemMode: 'cool',
+        heatSetpoint: 68,
+        coolSetpoint: 68,
+        virtualSetpoint: 68,
+        hold: { kind: 'until-event', eventId: 'default-sleep', label: 'Sleep', occurrenceAt: sleepAt.toISOString() },
+        catchupFrom: '2026-11-11T16:00:00.000Z',
+        events: defaultEvents().map((event) => (event.id === 'default-sleep' ? { ...event, mode: 'cool' as const } : event)),
+      });
+      const presses: string[] = [];
+      const outcome = await runSchedulerTick(db, {
+        now: () => afterSleep,
+        timing: fast,
+        pressMode: noModePress,
+        press: async (direction) => {
+          presses.push(direction);
+        },
+      });
+      expect(outcome.apply).toBe('Sleep');
+      expect(presses).toEqual(['down', 'down']);
+      const state = await db.readState();
+      expect(state.coolSetpoint).toBe(66);
+      expect(state.hold).toBeNull();
+    });
   });
 
   it('recalibrates the shared setpoint without pressing and logs the change', async () => {

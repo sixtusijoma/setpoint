@@ -10,6 +10,7 @@ import {
 } from '../domain/history';
 import { PressOutcomeError } from '../domain/pressSession';
 import type { CommandSource } from '../domain/pressSession';
+import { syncHold, type HoldState, type RunRecord, type ScheduleEvent } from '../domain/schedule';
 import {
   deviceIds,
   executeModePress,
@@ -200,6 +201,14 @@ export async function handleState(request: Request, options: HandlerOptions): Pr
           delete patch[key];
         }
       }
+    }
+    if ('events' in patch || 'records' in patch || 'hold' in patch) {
+      const current = await options.db.readState();
+      const events = (patch.events as ScheduleEvent[] | undefined) ?? current.events;
+      const records = (patch.records as RunRecord[] | undefined) ?? current.records;
+      const hold = ('hold' in patch ? patch.hold : current.hold) as HoldState;
+      const now = options.now ?? (() => new Date());
+      patch.hold = syncHold(hold, events, records, now());
     }
     const saved = await options.db.patchState(version, patch);
     if (!saved) {

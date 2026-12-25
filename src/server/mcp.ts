@@ -2,7 +2,7 @@ import { lowBatteries } from '../domain/batteryFetch';
 import { historyQuery } from '../domain/history';
 import { refusalFor, resolveActive } from '../domain/modeSetpoint';
 import { applyTransition, nextSkippable, occurrenceForRunNow, occurrenceOnDate } from '../domain/occurrences';
-import type { Occurrence, ScheduleEvent } from '../domain/schedule';
+import { syncHold, type Occurrence, type ScheduleEvent } from '../domain/schedule';
 import { performScheduleApply } from '../domain/scheduleApply';
 import { isKnownMode, modeLabel, type KnownMode } from '../domain/systemMode';
 import { dayNames, formatClock } from '../domain/time';
@@ -385,7 +385,10 @@ async function skipTool(db: SetpointDb, args: Record<string, unknown>, now: () =
     if ('error' in moved) {
       throw new Error(moved.error);
     }
-    await db.patchState(state.version, { records: moved.records });
+    await db.patchState(state.version, {
+      records: moved.records,
+      hold: syncHold(state.hold, state.events, moved.records, now()),
+    });
     return { undone: args.undoKey };
   }
   const eventId = String(args.eventId ?? 'default-wake');
@@ -406,7 +409,10 @@ async function skipTool(db: SetpointDb, args: Record<string, unknown>, now: () =
   if ('error' in moved) {
     throw new Error(moved.error);
   }
-  await db.patchState(state.version, { records: moved.records });
+  await db.patchState(state.version, {
+    records: moved.records,
+    hold: syncHold(state.hold, state.events, moved.records, now()),
+  });
   return { skipped: when.key, label: event.label };
 }
 
