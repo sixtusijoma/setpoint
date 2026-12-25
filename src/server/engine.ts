@@ -12,7 +12,7 @@ import {
   type PressSession,
 } from '../domain/pressSession';
 import { isKnownMode, modeStepOf, type KnownMode, type SystemMode } from '../domain/systemMode';
-import { holdFor, planDue, scheduleEditResetsCursor, type ScheduleEvent } from '../domain/schedule';
+import { holdFor, planDue, scheduleEditResetsCursor, syncHold, type ScheduleEvent } from '../domain/schedule';
 import type { ModePressReport } from '../domain/scheduleApply';
 import { runDueSchedule } from '../domain/scheduleRunner';
 import { entryMode, modeChange, type HistorySample } from '../domain/history';
@@ -422,8 +422,10 @@ export async function editScheduleEvent(
   const current = state.events.find((event) => event.id === eventId);
   if (!current) {
     const created = createdEvent(eventId, clean, mode);
+    const events = [...state.events, created];
     return patchRetry(db, {
-      events: [...state.events, created],
+      events,
+      hold: syncHold(state.hold, events, state.records, now),
       catchupFrom: state.catchupFrom,
     });
   }
@@ -432,6 +434,7 @@ export async function editScheduleEvent(
   const reset = scheduleEditResetsCursor(current, next);
   return patchRetry(db, {
     events,
+    hold: syncHold(state.hold, events, state.records, now),
     catchupFrom: reset ? now.toISOString() : state.catchupFrom,
   });
 }

@@ -14,6 +14,7 @@ import {
   defaultEvents,
   holdFor,
   nextOccurrence,
+  occurrenceKey,
   planDue,
   resolveHold,
   scheduleEditResetsCursor,
@@ -136,6 +137,46 @@ describe('schedule edits, chip, and catch-up copy', () => {
     expect(upcomingOccurrences(events, now, 3).every((item) => item.label === 'Sleep')).toBe(true);
     expect(occurrenceForRunNow(events, 'default-wake', now)).toBeNull();
     expect(occurrenceOnDate(events, 'default-wake', '2026-11-09')).toBeNull();
+  });
+
+  it('re-points a hold when the event it waits for is disabled, deleted, or skipped', () => {
+    const now = at({ year: 2026, month: 11, day: 6, hour: 21, minute: 0 });
+    const hold = holdFor(defaultEvents(), now);
+    expect(hold?.kind).toBe('until-event');
+    if (hold?.kind !== 'until-event') {
+      return;
+    }
+    const disabled = defaultEvents().map((event) => (event.id === hold.eventId ? { ...event, enabled: false } : event));
+    const disabledHold = resolveHold(hold, disabled, now);
+    expect(disabledHold.active).toBe(true);
+    expect(disabledHold.next).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
+    const deleted = defaultEvents().filter((event) => event.id !== hold.eventId);
+    expect(resolveHold(hold, deleted, now).next).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
+    const skipped = resolveHold(hold, defaultEvents(), now, [
+      {
+        key: occurrenceKey(hold.eventId, hold.occurrenceAt),
+        eventId: hold.eventId,
+        occurrenceAt: hold.occurrenceAt,
+        label: hold.label,
+        targetF: 66,
+        status: 'skipped',
+        message: 'Skipped',
+        recordedAt: now.toISOString(),
+      },
+    ]);
+    expect(skipped.next).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
+    const later = at({ year: 2026, month: 11, day: 6, hour: 22, minute: 5 });
+    const after = planDue({
+      events: disabled,
+      records: [],
+      now: later,
+      hold,
+      catchupFrom: DateTime.fromObject({ year: 2026, month: 11, day: 6, hour: 12, minute: 0 }, { zone: TIME_ZONE }).toUTC().toISO(),
+      retryFailed: true,
+    });
+    expect(after.apply).toBeNull();
+    expect(after.holdActive).toBe(true);
+    expect(after.holdNext).toMatchObject({ kind: 'until-event', eventId: 'default-wake' });
   });
 
   it('moves a hold deadline when the event time changes', () => {

@@ -60,6 +60,7 @@ import {
   intendedTarget,
   planDue,
   scheduleEditResetsCursor,
+  syncHold,
   type ScheduleEvent,
 } from '@/domain/schedule';
 import { runDueSchedule } from '@/domain/scheduleRunner';
@@ -2190,6 +2191,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             {
               ...prev,
               events,
+              hold: syncHold(prev.hold, events, prev.records, new Date()),
               catchupFrom: prev.virtualSetpoint === null ? prev.catchupFrom : reset ? at : prev.catchupFrom,
             },
             'schedule',
@@ -2223,8 +2225,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const at = new Date().toISOString();
         commitShared((prev) => {
           const event = prev.events.find((item) => item.id === id);
+          const events = prev.events.filter((item) => item.id !== id);
           return appendLog(
-            { ...prev, events: prev.events.filter((item) => item.id !== id) },
+            { ...prev, events, hold: syncHold(prev.hold, events, prev.records, new Date()) },
             'schedule',
             `Removed ${event?.label ?? 'event'}.`,
             at,
@@ -2235,7 +2238,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const at = new Date().toISOString();
         commitShared((prev) =>
           appendLog(
-            { ...prev, events: defaultEvents(), catchupFrom: prev.virtualSetpoint === null ? prev.catchupFrom : at },
+            {
+              ...prev,
+              events: defaultEvents(),
+              hold: syncHold(prev.hold, defaultEvents(), prev.records, new Date()),
+              catchupFrom: prev.virtualSetpoint === null ? prev.catchupFrom : at,
+            },
             'schedule',
             'Restored the default schedule.',
             at,
@@ -2293,7 +2301,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         commitShared((prev) =>
           appendLog(
-            { ...prev, records: applied.records },
+            {
+              ...prev,
+              records: applied.records,
+              hold: syncHold(prev.hold, prev.events, applied.records, now),
+            },
             'schedule',
             `Skipped the next ${occurrence.label}.`,
             now.toISOString(),
@@ -2312,7 +2324,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         commitShared((prev) =>
-          appendLog({ ...prev, records: applied.records }, 'schedule', `Skipped ${occurrence.label} on ${day}.`, new Date().toISOString()),
+          appendLog(
+            {
+              ...prev,
+              records: applied.records,
+              hold: syncHold(prev.hold, prev.events, applied.records, new Date()),
+            },
+            'schedule',
+            `Skipped ${occurrence.label} on ${day}.`,
+            new Date().toISOString(),
+          ),
         );
       },
       undoOccurrence: async (key) => {
@@ -2334,7 +2355,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
             return;
           }
           commitShared((prev) =>
-            appendLog({ ...prev, records: applied.records }, 'schedule', `Restored ${record.label}.`, new Date().toISOString()),
+            appendLog(
+              {
+                ...prev,
+                records: applied.records,
+                hold: syncHold(prev.hold, prev.events, applied.records, new Date()),
+              },
+              'schedule',
+              `Restored ${record.label}.`,
+              new Date().toISOString(),
+            ),
           );
           return;
         }

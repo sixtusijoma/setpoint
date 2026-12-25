@@ -190,6 +190,42 @@ export function nextOccurrence(events: ScheduleEvent[], now: Date): Occurrence |
   return upcoming[0];
 }
 
+function skippedKeys(records: RunRecord[]): Set<string> {
+  return new Set(
+    records.filter((record) => normalizeStatus(record.status) === 'skipped').map((record) => record.key),
+  );
+}
+
+export function nextPendingOccurrence(events: ScheduleEvent[], records: RunRecord[], now: Date): Occurrence | null {
+  const skipped = skippedKeys(records);
+  return upcomingOccurrences(events, now, 8).find((item) => !skipped.has(item.key)) ?? null;
+}
+
+function holdFromOccurrence(next: Occurrence | null): HoldState {
+  if (!next) {
+    return null;
+  }
+  return { kind: 'until-event', eventId: next.eventId, label: next.label, occurrenceAt: next.at };
+}
+
+function retargetHold(
+  events: ScheduleEvent[],
+  records: RunRecord[],
+  now: Date,
+): { active: boolean; expired: boolean; cancelled: boolean; next: HoldState; deadline: Occurrence | null } {
+  const upcoming = nextPendingOccurrence(events, records, now);
+  if (!upcoming) {
+    return { active: false, expired: true, cancelled: true, next: null, deadline: null };
+  }
+  return {
+    active: true,
+    expired: false,
+    cancelled: false,
+    next: holdFromOccurrence(upcoming),
+    deadline: upcoming,
+  };
+}
+
 export function nextOccurrenceOfEvent(events: ScheduleEvent[], eventId: string, now: Date): Occurrence | null {
   return nextOccurrence(
     events.filter((event) => event.id === eventId),
@@ -209,18 +245,20 @@ export function resolveHold(
   hold: HoldState,
   events: ScheduleEvent[],
   now: Date,
-): { active: boolean; expired: boolean; next: HoldState; deadline: Occurrence | null } {
+  records: RunRecord[] = [],
+): { active: boolean; expired: boolean; cancelled: boolean; next: HoldState; deadline: Occurrence | null } {
   if (!hold) {
-    return { active: false, expired: false, next: null, deadline: null };
+    return { active: false, expired: false, cancelled: false, next: null, deadline: null };
   }
   if (hold.kind === 'until-resume') {
-    const upcoming = nextOccurrence(events, now);
+    const upcoming = nextPendingOccurrence(events, records, now);
     if (!upcoming) {
-      return { active: true, expired: false, next: hold, deadline: null };
+      return { active: true, expired: false, cancelled: false, next: hold, deadline: null };
     }
     return {
       active: true,
       expired: false,
+      cancelled: false,
       next: { kind: 'until-event', eventId: upcoming.eventId, label: upcoming.label, occurrenceAt: upcoming.at },
       deadline: upcoming,
     };
@@ -243,24 +281,34 @@ export function resolveHold(
   }
   const deadlineAt = DateTime.fromISO(occurrenceAt, { setZone: true });
   const nowDt = instant(now);
+  const skipped = skippedKeys(records).has(occurrenceKey(hold.eventId, occurrenceAt));
+  if (!event || skipped) {
+    return retargetHold(events, records, now);
+  }
   if (deadlineAt.isValid && deadlineAt > nowDt) {
-    const deadline = event
-      ? occurrenceFrom(event, occurrenceAt, label)
-      : {
-          key: occurrenceKey(hold.eventId, occurrenceAt),
-          eventId: hold.eventId,
-          label,
-          targetF: 0,
-          at: occurrenceAt,
-        };
     return {
       active: true,
       expired: false,
+      cancelled: false,
       next: { kind: 'until-event', eventId: hold.eventId, label, occurrenceAt },
-      deadline,
+      deadline: occurrenceFrom(event, occurrenceAt, label),
     };
   }
-  return { active: false, expired: true, next: null, deadline: null };
+  return { active: false, expired: true, cancelled: false, next: null, deadline: null };
+}
+
+export function syncHold(hold: HoldState, events: ScheduleEvent[], records: RunRecord[], now: Date): HoldState {
+  if (!hold) {
+    return null;
+  }
+  const resolved = resolveHold(hold, events, now, records);
+  if (resolved.active) {
+    return resolved.next;
+  }
+  if (resolved.cancelled) {
+    return null;
+  }
+  return hold;
 }
 
 export function upcomingOccurrences(events: ScheduleEvent[], now: Date, days: number): Occurrence[] {
@@ -309,9 +357,12 @@ export function planDue(input: {
   retryFailed: boolean;
   step?: number;
 }): DuePlan {
-  const resolved = resolveHold(input.hold, input.events, input.now);
+  const resolved = resolveHold(input.hold, input.events, input.now, input.records);
   if (resolved.active) {
     return { holdActive: true, holdExpired: false, holdNext: resolved.next, missed: [], apply: null };
+  }
+  if (resolved.cancelled) {
+    return { holdActive: false, holdExpired: true, holdNext: null, missed: [], apply: null };
   }
   const holdExpired = Boolean(input.hold);
   if (!input.catchupFrom) {
@@ -380,11 +431,11 @@ export function latestRecord(records: RunRecord[], statuses: RunStatus[]): RunRe
   return best;
 }
 
-export function holdCopy(setpoint: number, hold: HoldState, events: ScheduleEvent[], now: Date): string {
+export function holdCopy(setpoint: number, hold: HoldState, events: ScheduleEvent[], now: Date, records: RunRecord[] = []): string {
   if (!hold) {
     return 'Following schedule';
   }
-  const resolved = resolveHold(hold, events, now);
+  const resolved = resolveHold(hold, events, now, records);
   if (!resolved.deadline) {
     return `Holding ${setpoint}°. Nothing is scheduled next.`;
   }
@@ -420,7 +471,7 @@ export function chipFor(input: {
   now: Date;
 }): ChipState {
   if (input.hold) {
-    return { kind: 'holding', text: holdCopy(input.setpoint, input.hold, input.events, input.now) };
+    return { kind: 'holding', text: holdCopy(input.setpoint, input.hold, input.events, input.now, input.records) };
   }
   const intended = intendedTarget(input.events, input.records, input.now);
   if (!intended || intended.targetF === input.setpoint) {
